@@ -4,7 +4,7 @@ generator client {
 
 datasource db {
   provider = "sqlite"
-  url      = "file:../data/3dhub.db"
+  url      = env("DATABASE_URL")
 }
 
 model Filament {

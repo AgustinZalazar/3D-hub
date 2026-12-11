@@ -1,0 +1,11 @@
+.next/
+node_modules/
+data/
+.env
+.env.local
+*.db
+*.db-journal
+public/catalog-images/
+result.json
+deploy/
+ecosystem.*.js

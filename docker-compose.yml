@@ -1,0 +1,22 @@
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=file:/data/3dhub.db
+      - WORKER_SECRET=${WORKER_SECRET}
+    volumes:
+      - db_data:/data          # SQLite
+      - catalog_images:/app/public/catalog-images   # fotos del catálogo
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  db_data:
+  catalog_images:
