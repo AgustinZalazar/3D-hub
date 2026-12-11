@@ -18,6 +18,14 @@ type Pending = {
   items: Item[];
 };
 
+type Filament = {
+  id: number;
+  brand: string;
+  material: string;
+  color: string;
+  colorHex: string | null;
+};
+
 function cleanFileName(name: string) {
   return name.replace(/\.gcode(\.3mf)?$/i, "").replace(/_/g, " ");
 }
@@ -26,6 +34,8 @@ export function DeductionModal() {
   const router = useRouter();
   const [pending, setPending] = useState<Pending | null>(null);
   const [editGrams, setEditGrams] = useState<Record<number, string>>({});
+  const [manualMatch, setManualMatch] = useState<Record<number, number>>({});
+  const [filaments, setFilaments] = useState<Filament[]>([]);
   const [loading, setLoading] = useState<"confirm" | "cancel" | null>(null);
 
   useEffect(() => {
@@ -35,9 +45,16 @@ export function DeductionModal() {
         if (!res.ok) return;
         const text = await res.text();
         if (!text) return;
-        setPending(JSON.parse(text));
+        const data = JSON.parse(text);
+        if (data) {
+          setPending(data);
+          fetch("/api/filaments")
+            .then((r) => r.json())
+            .then(setFilaments)
+            .catch(() => {});
+        }
       } catch {
-        // ignore network/parse errors
+        // ignore
       }
     };
     poll();
@@ -48,18 +65,23 @@ export function DeductionModal() {
   async function act(action: "confirm" | "cancel") {
     if (!pending) return;
     setLoading(action);
-    // Merge edited gram values back into items
-    const items = pending.items.map((item, i) =>
-      item.editable && editGrams[i] !== undefined
-        ? { ...item, grams: parseFloat(editGrams[i]) || 0 }
-        : item
-    );
+    const items = pending.items.map((item, i) => {
+      const grams = editGrams[i] !== undefined ? (parseFloat(editGrams[i]) || 0) : item.grams;
+      const filamentId = manualMatch[i] !== undefined ? manualMatch[i] : item.filamentId;
+      const matched = filamentId ? filaments.find((f) => f.id === filamentId) : null;
+      const filamentLabel = matched
+        ? `${matched.brand} ${matched.material} — ${matched.color}`
+        : item.filamentLabel;
+      return { ...item, grams, filamentId, filamentLabel };
+    });
     await fetch(`/api/deductions/${pending.jobId}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action, items }),
     });
     setPending(null);
+    setManualMatch({});
+    setEditGrams({});
     setLoading(null);
     router.refresh();
   }
@@ -67,8 +89,15 @@ export function DeductionModal() {
   if (!pending) return null;
 
   const hasEditable = pending.items.some((i) => i.editable);
-  const totalGrams = pending.items.reduce((s, i) => s + i.grams, 0);
-  const hasUnmatched = pending.items.some((i) => !i.filamentId);
+  const totalGrams = pending.items.reduce((s, item, i) => {
+    return s + (editGrams[i] !== undefined ? (parseFloat(editGrams[i]) || 0) : item.grams);
+  }, 0);
+
+  const resolvedItems = pending.items.map((item, i) => ({
+    ...item,
+    resolvedFilamentId: manualMatch[i] !== undefined ? manualMatch[i] : item.filamentId,
+  }));
+  const hasUnmatched = resolvedItems.some((i) => !i.resolvedFilamentId);
 
   return (
     <div
@@ -82,7 +111,7 @@ export function DeductionModal() {
 
       <div
         className="relative card p-6 w-full"
-        style={{ maxWidth: "420px", animation: "modal-in 220ms var(--ease-out)" }}
+        style={{ maxWidth: "420px", animation: "modal-in 220ms var(--ease-out)", maxHeight: "90vh", overflowY: "auto" }}
       >
         {/* Header */}
         <div style={{ marginBottom: "20px" }}>
@@ -99,52 +128,76 @@ export function DeductionModal() {
 
         {/* Items */}
         <div className="space-y-2" style={{ marginBottom: "20px" }}>
-          {hasEditable && (
-            <p style={{ fontSize: "12px", color: "var(--t3)", marginBottom: "8px" }}>
-              No se detectó el consumo automáticamente. Ingresá cuánto usaste de cada filamento.
-            </p>
-          )}
-          {pending.items.map((item, i) => (
-            <div
-              key={i}
-              className="flex items-center gap-3 rounded-lg px-4 py-3"
-              style={{
-                background: item.filamentId ? "var(--page-bg)" : "var(--warning-bg)",
-                border: `1px solid ${item.filamentId ? "var(--border-subtle)" : "oklch(0.820 0.060 62)"}`,
-              }}
-            >
-              <span
-                className="flex-shrink-0 rounded-full"
-                style={{ width: "28px", height: "28px", background: item.colorHex, border: "2px solid var(--border)", boxShadow: "inset 0 0 0 1px oklch(0 0 0 / 0.08)" }}
-              />
-              <div className="flex-1 min-w-0">
-                <p style={{ fontSize: "13px", fontWeight: 500, color: "var(--t1)" }}>{item.filamentLabel}</p>
-                <p style={{ fontSize: "11px", color: "var(--t3)" }}>{item.colorHex}</p>
-              </div>
-              {item.editable ? (
-                <div className="flex items-center gap-1 flex-shrink-0">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.1"
-                    placeholder="0"
-                    value={editGrams[i] ?? ""}
-                    onChange={(e) => setEditGrams((prev) => ({ ...prev, [i]: e.target.value }))}
-                    className="field-input num-tabular"
-                    style={{ width: "64px", padding: "4px 8px", fontSize: "13px", textAlign: "right" }}
+          {pending.items.map((item, i) => {
+            const resolvedId = manualMatch[i] !== undefined ? manualMatch[i] : item.filamentId;
+            const noMatch = !resolvedId;
+            return (
+              <div
+                key={i}
+                className="rounded-lg px-4 py-3"
+                style={{
+                  background: noMatch ? "var(--warning-bg)" : "var(--page-bg)",
+                  border: `1px solid ${noMatch ? "oklch(0.820 0.060 62)" : "var(--border-subtle)"}`,
+                }}
+              >
+                <div className="flex items-center gap-3">
+                  <span
+                    className="flex-shrink-0 rounded-full"
+                    style={{ width: "28px", height: "28px", background: item.colorHex, border: "2px solid var(--border)", boxShadow: "inset 0 0 0 1px oklch(0 0 0 / 0.08)", flexShrink: 0 }}
                   />
-                  <span style={{ fontSize: "12px", color: "var(--t3)" }}>g</span>
+                  <div className="flex-1 min-w-0">
+                    <p style={{ fontSize: "13px", fontWeight: 500, color: "var(--t1)" }}>
+                      {resolvedId
+                        ? (filaments.find((f) => f.id === resolvedId)
+                            ? `${filaments.find((f) => f.id === resolvedId)!.brand} ${filaments.find((f) => f.id === resolvedId)!.material} — ${filaments.find((f) => f.id === resolvedId)!.color}`
+                            : item.filamentLabel)
+                        : item.filamentLabel}
+                    </p>
+                    <p style={{ fontSize: "11px", color: "var(--t3)" }}>{item.colorHex}</p>
+                  </div>
+                  <div className="flex items-center gap-1 flex-shrink-0">
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={editGrams[i] ?? item.grams}
+                      onChange={(e) => setEditGrams((prev) => ({ ...prev, [i]: e.target.value }))}
+                      className="field-input num-tabular"
+                      style={{ width: "68px", padding: "4px 8px", fontSize: "13px", textAlign: "right" }}
+                    />
+                    <span style={{ fontSize: "12px", color: "var(--t3)" }}>g</span>
+                  </div>
                 </div>
-              ) : (
-                <span className="num-tabular flex-shrink-0 font-semibold" style={{ fontSize: "14px", color: item.filamentId ? "var(--t1)" : "var(--warning)" }}>
-                  -{item.grams.toFixed(1)}g
-                </span>
-              )}
-            </div>
-          ))}
+
+                {/* Filament picker — always visible */}
+                {filaments.length > 0 && (
+                  <div style={{ marginTop: "10px" }}>
+                    <select
+                      className="field-input"
+                      style={{ fontSize: "12px", padding: "5px 10px" }}
+                      value={manualMatch[i] !== undefined ? manualMatch[i] : (item.filamentId ?? "")}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value);
+                        setManualMatch((prev) =>
+                          e.target.value ? { ...prev, [i]: val } : (({ [i]: _, ...rest }) => rest)(prev)
+                        );
+                      }}
+                    >
+                      <option value="">— Sin asignar —</option>
+                      {filaments.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.brand} {f.material} — {f.color}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
 
-        {/* Warning if unmatched */}
+        {/* Warning if still unmatched */}
         {hasUnmatched && (
           <div
             className="flex items-start gap-2 rounded-lg px-3 py-2.5 mb-5"
@@ -152,7 +205,7 @@ export function DeductionModal() {
           >
             <AlertTriangle size={13} style={{ color: "var(--warning)", marginTop: "1px", flexShrink: 0 }} />
             <p style={{ fontSize: "12px", color: "var(--warning)" }}>
-              Algunos colores no tienen filamento asignado en tu stock y no se descontarán.
+              Algunos colores no tienen filamento asignado y no se descontarán del stock.
             </p>
           </div>
         )}

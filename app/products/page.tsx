@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db/client";
 import Link from "next/link";
 import { Calculator } from "lucide-react";
 import { ProductDeleteButton } from "@/components/products/product-delete-button";
+import { PublishToCatalogModal } from "@/components/catalog/publish-to-catalog-modal";
 
 export default async function ProductsPage() {
   const quotes = await prisma.productQuote.findMany({
@@ -68,6 +69,7 @@ export default async function ProductsPage() {
                     >
                       <Calculator size={14} />
                     </Link>
+                    <PublishToCatalogModal quote={{ id: q.id, name: q.name, salePrice: q.salePrice ?? null }} />
                     <ProductDeleteButton id={q.id} />
                   </div>
                 </div>
@@ -88,20 +90,20 @@ export default async function ProductsPage() {
                   <div className="flex justify-between items-baseline">
                     <span style={{ fontSize: "11px", color: "var(--t3)" }}>Costo producción</span>
                     <span style={{ fontSize: "12px", color: "var(--t2)", fontVariantNumeric: "tabular-nums" }}>
-                      $ {q.productionCost?.toLocaleString("es-AR", { minimumFractionDigits: 2 }) ?? "—"}
+                      $ {q.productionCost?.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) ?? "—"}
                     </span>
                   </div>
                   <div className="flex justify-between items-baseline mt-1">
                     <span style={{ fontSize: "12px", color: "var(--t2)", fontWeight: 500 }}>Precio de venta</span>
                     <span style={{ fontSize: "16px", fontWeight: 700, color: "var(--t1)", fontVariantNumeric: "tabular-nums" }}>
-                      $ {q.salePrice?.toLocaleString("es-AR", { minimumFractionDigits: 2 }) ?? "—"}
+                      $ {q.salePrice?.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) ?? "—"}
                     </span>
                   </div>
                   {q.commissionPct > 0 && q.salePriceWithFee != null && (
                     <div className="flex justify-between items-baseline mt-0.5">
                       <span style={{ fontSize: "11px", color: "var(--t3)" }}>Con comisión ({q.commissionPct}%)</span>
                       <span style={{ fontSize: "12px", color: "var(--t3)", fontVariantNumeric: "tabular-nums" }}>
-                        $ {q.salePriceWithFee.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                        $ {q.salePriceWithFee.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>
                     </div>
                   )}

@@ -1,12 +1,13 @@
 import { prisma } from "@/lib/db/client";
 import { NextRequest, NextResponse } from "next/server";
 
-export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   const body = await req.json();
   const { status, items, totalAmount, paidAmount, notes, deliveredAt } = body;
 
   const sale = await prisma.sale.update({
-    where: { id: Number(params.id) },
+    where: { id: Number(id) },
     data: {
       ...(status !== undefined && { status }),
       ...(items !== undefined && { items: JSON.stringify(items) }),
@@ -20,7 +21,8 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   return NextResponse.json(sale);
 }
 
-export async function DELETE(_: NextRequest, { params }: { params: { id: string } }) {
-  await prisma.sale.delete({ where: { id: Number(params.id) } });
+export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  await prisma.sale.delete({ where: { id: Number(id) } });
   return NextResponse.json({ ok: true });
 }

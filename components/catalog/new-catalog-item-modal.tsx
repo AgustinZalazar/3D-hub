@@ -2,7 +2,7 @@
 
 import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, X, Image as ImageIcon, Upload } from "lucide-react";
+import { Plus, X, Image as ImageIcon } from "lucide-react";
 
 interface Quote {
   id: number;
@@ -14,6 +14,21 @@ interface Props {
   allQuotes: Quote[];
 }
 
+interface PhotoItem {
+  id: string;
+  preview: string;
+  file?: File;
+  serverPath?: string;
+}
+
+function wholesaleDiscountPct(qty: number): number {
+  if (qty >= 50) return 28;
+  if (qty >= 20) return 22;
+  if (qty >= 10) return 18;
+  if (qty >= 5)  return 12;
+  return 8;
+}
+
 export function NewCatalogItemModal({ allQuotes }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -21,40 +36,48 @@ export function NewCatalogItemModal({ allQuotes }: Props) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
-  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [selectedQuoteIds, setSelectedQuoteIds] = useState<number[]>([]);
   const [variants, setVariants] = useState<{ id: string; label: string; price: string }[]>([]);
+  const [wholesaleEnabled, setWholesaleEnabled] = useState(false);
+  const [wholesaleMinQty, setWholesaleMinQty] = useState("5");
+  const [wholesalePrice, setWholesalePrice] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
   function openModal() {
-    setName("");
-    setDescription("");
-    setPrice("");
-    setPhotoPreview(null);
-    setPhotoFile(null);
-    setSelectedQuoteIds([]);
-    setVariants([]);
+    setName(""); setDescription(""); setPrice("");
+    setPhotos([]); setSelectedQuoteIds([]); setVariants([]);
+    setWholesaleEnabled(false); setWholesaleMinQty("5"); setWholesalePrice("");
     setOpen(true);
   }
 
   function addVariant() {
     setVariants((prev) => [...prev, { id: Math.random().toString(36).slice(2), label: "", price: "" }]);
   }
-
   function removeVariant(id: string) {
     setVariants((prev) => prev.filter((v) => v.id !== id));
   }
-
   function updateVariant(id: string, field: "label" | "price", value: string) {
     setVariants((prev) => prev.map((v) => v.id === id ? { ...v, [field]: value } : v));
   }
 
-  function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    setPhotoFile(f);
-    setPhotoPreview(URL.createObjectURL(f));
+  function handleFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    const items: PhotoItem[] = files.map((f) => ({
+      id: Math.random().toString(36).slice(2),
+      preview: URL.createObjectURL(f),
+      file: f,
+    }));
+    setPhotos((prev) => [...prev, ...items]);
+    e.target.value = "";
+  }
+
+  function removePhoto(id: string) {
+    setPhotos((prev) => {
+      const item = prev.find((p) => p.id === id);
+      if (item?.preview.startsWith("blob:")) URL.revokeObjectURL(item.preview);
+      return prev.filter((p) => p.id !== id);
+    });
   }
 
   function toggleQuote(qid: number) {
@@ -63,19 +86,34 @@ export function NewCatalogItemModal({ allQuotes }: Props) {
     );
   }
 
+  const basePrice = price
+    ? parseFloat(price)
+    : selectedQuoteIds.reduce((sum, id) => {
+        const q = allQuotes.find((q) => q.id === id);
+        return sum + (q?.salePrice ?? 0);
+      }, 0);
+
+  const qty = parseInt(wholesaleMinQty) || 0;
+  const discountPct = wholesaleDiscountPct(qty);
+  const suggestedWholesale = basePrice > 0 ? basePrice * (1 - discountPct / 100) : null;
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (selectedQuoteIds.length === 0) return;
     setLoading(true);
 
-    let photoPath: string | null = null;
-    if (photoFile) {
-      const fd = new FormData();
-      fd.append("file", photoFile);
-      const res = await fetch("/api/catalog/images", { method: "POST", body: fd });
-      if (res.ok) {
-        const data = await res.json();
-        photoPath = data.path;
+    const uploadedPaths: string[] = [];
+    for (const p of photos) {
+      if (p.file) {
+        const fd = new FormData();
+        fd.append("file", p.file);
+        const res = await fetch("/api/catalog/images", { method: "POST", body: fd });
+        if (res.ok) {
+          const data = await res.json();
+          uploadedPaths.push(data.path);
+        }
+      } else if (p.serverPath) {
+        uploadedPaths.push(p.serverPath);
       }
     }
 
@@ -85,10 +123,12 @@ export function NewCatalogItemModal({ allQuotes }: Props) {
       body: JSON.stringify({
         name,
         description: description || null,
-        photo: photoPath,
+        photos: uploadedPaths,
         price: price ? parseFloat(price) : null,
         colorVariants: variants.length > 0 ? variants : null,
         quoteIds: selectedQuoteIds,
+        wholesalePrice: wholesaleEnabled && wholesalePrice ? parseFloat(wholesalePrice) : null,
+        wholesaleMinQty: wholesaleEnabled && wholesaleMinQty ? parseInt(wholesaleMinQty) : null,
       }),
     });
 
@@ -124,33 +164,66 @@ export function NewCatalogItemModal({ allQuotes }: Props) {
             </div>
 
             <form onSubmit={handleSubmit} className="p-5 flex flex-col gap-4">
-              {/* Photo */}
+              {/* Photos */}
               <div>
                 <label style={{ fontSize: "12px", fontWeight: 500, color: "var(--t2)", display: "block", marginBottom: "6px" }}>
-                  Foto del producto
+                  Fotos del producto
+                  {photos.length > 0 && (
+                    <span style={{ marginLeft: "6px", color: "var(--t3)", fontWeight: 400 }}>
+                      {photos.length} foto{photos.length !== 1 ? "s" : ""}
+                    </span>
+                  )}
                 </label>
-                <div
-                  className="relative flex items-center justify-center rounded-lg overflow-hidden cursor-pointer"
-                  style={{ height: "160px", border: "2px dashed var(--border)", background: "var(--page-bg)" }}
-                  onClick={() => fileRef.current?.click()}
-                >
-                  {photoPreview ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={photoPreview} alt="" className="absolute inset-0 w-full h-full object-cover" />
-                  ) : (
-                    <div className="flex flex-col items-center gap-2" style={{ color: "var(--t3)" }}>
-                      <ImageIcon size={28} strokeWidth={1.3} />
-                      <span style={{ fontSize: "12px" }}>Click para subir foto</span>
+                <div className="flex flex-wrap gap-2">
+                  {photos.map((p, idx) => (
+                    <div
+                      key={p.id}
+                      className="relative rounded-lg overflow-hidden flex-shrink-0"
+                      style={{ width: 80, height: 80, background: "var(--page-bg)", border: "1px solid var(--border)" }}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={p.preview} alt="" className="w-full h-full object-cover" />
+                      {idx === 0 && (
+                        <span
+                          className="absolute bottom-0 left-0 right-0 text-center"
+                          style={{ fontSize: "9px", background: "oklch(0 0 0 / 0.5)", color: "white", padding: "2px 0" }}
+                        >
+                          Principal
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => removePhoto(p.id)}
+                        className="absolute top-1 right-1 rounded-full flex items-center justify-center"
+                        style={{ width: 18, height: 18, background: "oklch(0 0 0 / 0.6)", color: "white" }}
+                      >
+                        <X size={10} />
+                      </button>
                     </div>
-                  )}
-                  {photoPreview && (
-                    <div className="absolute inset-0 flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity"
-                      style={{ background: "oklch(0 0 0 / 0.4)" }}>
-                      <Upload size={20} style={{ color: "white" }} />
-                    </div>
-                  )}
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    className="flex flex-col items-center justify-center rounded-lg flex-shrink-0 transition-colors"
+                    style={{
+                      width: 80, height: 80,
+                      border: "2px dashed var(--border)",
+                      background: "var(--page-bg)",
+                      color: "var(--t3)",
+                    }}
+                  >
+                    <ImageIcon size={18} strokeWidth={1.4} />
+                    <span style={{ fontSize: "10px", marginTop: "4px" }}>Agregar</span>
+                  </button>
                 </div>
-                <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleFile} />
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  className="hidden"
+                  onChange={handleFiles}
+                />
               </div>
 
               {/* Name */}
@@ -203,6 +276,69 @@ export function NewCatalogItemModal({ allQuotes }: Props) {
                 <p style={{ fontSize: "11px", color: "var(--t3)", marginTop: "4px" }}>
                   Vacío = suma de cotizaciones seleccionadas
                 </p>
+              </div>
+
+              {/* Wholesale */}
+              <div>
+                <label style={{ fontSize: "12px", fontWeight: 500, color: "var(--t2)", display: "block", marginBottom: "6px" }}>
+                  Precio mayorista
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer" style={{ userSelect: "none" }}>
+                  <input
+                    type="checkbox"
+                    checked={wholesaleEnabled}
+                    onChange={(e) => setWholesaleEnabled(e.target.checked)}
+                    style={{ width: 14, height: 14, accentColor: "var(--accent)" }}
+                  />
+                  <span style={{ fontSize: "13px", color: "var(--t2)" }}>Activar precio mayorista</span>
+                </label>
+                {wholesaleEnabled && (
+                  <div className="flex items-center gap-2 mt-3">
+                    <span style={{ fontSize: "12px", color: "var(--t3)", whiteSpace: "nowrap" }}>Desde</span>
+                    <input
+                      className="field-input"
+                      type="number"
+                      min="2"
+                      step="1"
+                      value={wholesaleMinQty}
+                      onChange={(e) => setWholesaleMinQty(e.target.value)}
+                      style={{ width: 70, fontSize: "13px" }}
+                      placeholder="5"
+                    />
+                    <span style={{ fontSize: "12px", color: "var(--t3)", whiteSpace: "nowrap" }}>unidades:</span>
+                    <div className="relative flex-1">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2" style={{ fontSize: "13px", color: "var(--t3)", pointerEvents: "none" }}>$</span>
+                      <input
+                        className="field-input"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={wholesalePrice}
+                        onChange={(e) => setWholesalePrice(e.target.value)}
+                        style={{ paddingLeft: "24px", fontSize: "13px" }}
+                        placeholder="0.00"
+                      />
+                    </div>
+                  </div>
+                )}
+                {wholesaleEnabled && suggestedWholesale != null && (
+                  <div
+                    className="flex items-center justify-between mt-2 px-3 py-2 rounded-md"
+                    style={{ background: "var(--accent-bg)", border: "1px solid var(--accent-border)" }}
+                  >
+                    <span style={{ fontSize: "12px", color: "var(--accent-text)" }}>
+                      Sugerido: <strong>$ {suggestedWholesale.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                      <span style={{ marginLeft: 6, opacity: 0.75 }}>−{discountPct}% sobre ${basePrice.toLocaleString("es-AR", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setWholesalePrice(suggestedWholesale.toFixed(2))}
+                      style={{ fontSize: "11px", color: "var(--accent)", fontWeight: 600 }}
+                    >
+                      Aplicar
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Variants */}

@@ -26,15 +26,20 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const body = await req.json();
 
+  const photosArr: string[] = body.photos ?? (body.photo ? [body.photo] : []);
   const item = await prisma.catalogItem.create({
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     data: {
-      name:          body.name ?? "Sin nombre",
-      description:   body.description ?? null,
-      photo:         body.photo ?? null,
-      price:         body.price != null ? parseFloat(body.price) : null,
-      colorVariants: body.colorVariants != null ? JSON.stringify(body.colorVariants) : null,
-      isPublished:   body.isPublished ?? true,
-      sortOrder:   body.sortOrder ?? 0,
+      name:           body.name ?? "Sin nombre",
+      description:    body.description ?? null,
+      photo:          photosArr[0] ?? null,
+      photos:         photosArr.length > 0 ? JSON.stringify(photosArr) : null,
+      price:          body.price != null ? parseFloat(body.price) : null,
+      colorVariants:  body.colorVariants != null ? JSON.stringify(body.colorVariants) : null,
+      isPublished:    body.isPublished ?? true,
+      sortOrder:      body.sortOrder ?? 0,
+      wholesalePrice:  body.wholesalePrice != null ? parseFloat(body.wholesalePrice) : null,
+      wholesaleMinQty: body.wholesaleMinQty != null ? parseInt(body.wholesaleMinQty) : null,
       entries: body.quoteIds?.length
         ? {
             create: (body.quoteIds as number[]).map((qid: number) => ({

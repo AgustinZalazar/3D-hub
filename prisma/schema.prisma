@@ -145,9 +145,12 @@ model CatalogItem {
   id          Int      @id @default(autoincrement())
   name        String
   description String?
-  photo       String?  // relative path e.g. /catalog-images/abc.jpg
-  price         Float?   // manual override; null = derived from quotes sum
-  colorVariants String?  // JSON: [{id, label, price}]
+  photo           String?  // relative path e.g. /catalog-images/abc.jpg (legacy, kept for compat)
+  photos          String?  // JSON array of image paths
+  price           Float?   // manual override; null = derived from quotes sum
+  colorVariants   String?  // JSON: [{id, label, price}]
+  wholesalePrice  Float?   // price per unit when buying in bulk
+  wholesaleMinQty Int?     // minimum quantity to get wholesale price
   isPublished Boolean  @default(true)
   sortOrder   Int      @default(0)
   createdAt   DateTime @default(now())

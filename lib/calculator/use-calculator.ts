@@ -1,5 +1,11 @@
 import { useMemo } from "react";
 
+export interface ColorVariantRow {
+  id: string;
+  label: string;
+  filamentOverrides: { rowId: string; filamentId: number | null; pricePerKg: string; grams: string }[];
+}
+
 export interface FilamentRow {
   id: string;
   filamentId: number | null;
@@ -28,6 +34,7 @@ export interface CalculatorState {
   profitMode: "multiplier" | "percentage";
   profitValue: string;
   commissionPct: string;
+  colorVariants: ColorVariantRow[];
 }
 
 export interface CalculatorResult {
@@ -111,6 +118,7 @@ export function defaultState(): CalculatorState {
     profitMode: "multiplier",
     profitValue: "4",
     commissionPct: "",
+    colorVariants: [],
   };
 }
 
@@ -129,6 +137,7 @@ export function quoteToState(quote: {
   profitMode: string;
   profitValue: number;
   commissionPct: number;
+  colorVariants?: string | null;
 }): CalculatorState {
   let filamentRows: FilamentRow[] = [];
   let materialRows: MaterialRow[] = [];
@@ -170,7 +179,37 @@ export function quoteToState(quote: {
     profitMode:      (quote.profitMode as "multiplier" | "percentage") ?? "multiplier",
     profitValue:     String(quote.profitValue),
     commissionPct:   quote.commissionPct > 0 ? String(quote.commissionPct)   : "",
+    colorVariants:   (() => {
+      try {
+        const cv = JSON.parse(quote.colorVariants ?? "[]");
+        return (cv as ColorVariantRow[]).map((v) => ({
+          id: v.id ?? Math.random().toString(36).slice(2),
+          label: v.label ?? "",
+          filamentOverrides: v.filamentOverrides ?? [],
+        }));
+      } catch { return []; }
+    })(),
   };
+}
+
+export function computeVariantSalePrice(state: CalculatorState, variant: ColorVariantRow): number {
+  const n = (v: string) => parseFloat(v) || 0;
+  const printHoursTotal = n(state.printHours) + n(state.printMinutes) / 60;
+  const electricityCost = (n(state.wattage) / 1000) * printHoursTotal * n(state.kwHPrice);
+  const wearCost = n(state.lifeHours) > 0 ? (n(state.partsPrice) / n(state.lifeHours)) * printHoursTotal : 0;
+  const materialsCost = state.externalMaterials.reduce((sum, m) => sum + n(m.price), 0);
+  const filamentCost = state.filaments.reduce((sum, f) => {
+    const override = variant.filamentOverrides.find((o) => o.rowId === f.id);
+    const pkgPrice = n(override ? override.pricePerKg : f.pricePerKg);
+    const grams = n(override?.grams !== undefined && override.grams !== "" ? override.grams : f.grams);
+    return sum + (pkgPrice / 1000) * grams;
+  }, 0);
+  const baseCost = filamentCost + electricityCost + wearCost + materialsCost;
+  const productionCost = baseCost * (1 + n(state.errorMarginPct) / 100);
+  const totalCost = productionCost + n(state.fixedCosts);
+  return state.profitMode === "multiplier"
+    ? totalCost * n(state.profitValue)
+    : totalCost * (1 + n(state.profitValue) / 100);
 }
 
 export function buildSummary(name: string, state: CalculatorState, result: CalculatorResult): string {

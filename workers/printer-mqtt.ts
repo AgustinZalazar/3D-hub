@@ -1,9 +1,13 @@
 /**
- * Standalone worker — runs separately from Next.js
+ * Standalone worker — runs on the local PC (LAN access to printers)
  * Start with: npm run worker
  *
- * Connects to the Bambu Lab A1 Mini via MQTT (LAN mode),
- * persists print jobs and HMS issues to the database.
+ * Communicates with the 3D-HUB VPS via HTTPS API instead of direct DB access.
+ * Required env vars:
+ *   PRINTER_IP, PRINTER_SERIAL, PRINTER_ACCESS_CODE
+ *   WORKER_API_URL   — e.g. https://hub.mi-dominio.com
+ *   WORKER_SECRET    — shared secret with the VPS
+ *   GCODE_FOLDER     — optional, local path to .3mf files
  */
 
 import { config } from "dotenv";
@@ -14,35 +18,53 @@ config({ path: resolve(process.cwd(), ".env.local"), override: true });
 import { BambuMqttClient, type PrinterStatus } from "../lib/mqtt/bambu-client";
 import { readFilamentUsageFrom3mf, readFilamentUsageFrom3mfRecent, type FilamentUsage } from "../lib/gcode/reader";
 import { readFilamentUsageFromPrinter } from "../lib/ftp/bambu-ftp";
-import { PrismaClient } from "@prisma/client";
 
-const prisma = new PrismaClient();
-
-const PRINTER_IP = process.env.PRINTER_IP ?? "";
-const PRINTER_SERIAL = process.env.PRINTER_SERIAL ?? "";
+const PRINTER_IP        = process.env.PRINTER_IP        ?? "";
+const PRINTER_SERIAL    = process.env.PRINTER_SERIAL    ?? "";
 const PRINTER_ACCESS_CODE = process.env.PRINTER_ACCESS_CODE ?? "";
+const WORKER_API_URL    = (process.env.WORKER_API_URL   ?? "").replace(/\/$/, "");
+const WORKER_SECRET     = process.env.WORKER_SECRET     ?? "";
 
 if (!PRINTER_IP || !PRINTER_SERIAL || !PRINTER_ACCESS_CODE) {
-  console.error("Missing env vars: PRINTER_IP, PRINTER_SERIAL, PRINTER_ACCESS_CODE");
+  console.error("Missing: PRINTER_IP, PRINTER_SERIAL, PRINTER_ACCESS_CODE");
+  process.exit(1);
+}
+if (!WORKER_API_URL || !WORKER_SECRET) {
+  console.error("Missing: WORKER_API_URL, WORKER_SECRET");
   process.exit(1);
 }
 
+// ── API helpers ────────────────────────────────────────────────────────────────
+
+async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${WORKER_API_URL}${path}`, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${WORKER_SECRET}`,
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`API ${method} ${path} → ${res.status}: ${text}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+// ── State ──────────────────────────────────────────────────────────────────────
+
 const client = new BambuMqttClient(PRINTER_IP, PRINTER_SERIAL, PRINTER_ACCESS_CODE);
 
-let currentJob: { id: number; fileName: string } | null = null;
-let lastState: PrinterStatus["gcodeState"] | null = null;
-
-// Bambu sends partial MQTT updates — accumulate state across messages
+let currentJob: { id: number; fileName: string; startedAt: Date } | null = null;
+let lastState:  PrinterStatus["gcodeState"] | null = null;
 let printerState: Partial<PrinterStatus> = {};
-
-// Snapshot of filament_used (mm) at the moment the job starts, to compute delta
 let filamentUsedAtStart: number | null = null;
-// Per-color usage fetched from printer FTP at job start
 let ftpFilamentUsage: FilamentUsage[] | null = null;
 let ftpFileName: string | null = null;
-
-// Log all raw MQTT print fields on each state transition (for discovery)
 let lastLoggedState: string | null = null;
+
+// ── Raw MQTT log ───────────────────────────────────────────────────────────────
 
 client.onRawPrint((print) => {
   const state = print.gcode_state as string | undefined;
@@ -64,6 +86,8 @@ client.onRawPrint((print) => {
   }
 });
 
+// ── Main MQTT handler ──────────────────────────────────────────────────────────
+
 client.onStatus(async (status) => {
   printerState = { ...printerState, ...status };
 
@@ -74,43 +98,45 @@ client.onStatus(async (status) => {
     );
   }
 
-  // If a running job still has "unknown" filename and we now have the gcode_file, update it
+  // Update filename mid-print if it arrives after job creation
   if (status.gcodeFile && currentJob && currentJob.fileName === "unknown") {
     currentJob.fileName = status.gcodeFile;
-    prisma.printJob.update({ where: { id: currentJob.id }, data: { fileName: status.gcodeFile } }).catch(() => {});
-    console.log(`[Worker] Job name updated from MQTT: ${status.gcodeFile}`);
+    api("PATCH", `/api/worker/jobs/${currentJob.id}`, { fileName: status.gcodeFile })
+      .catch((e) => console.error("[API] PATCH fileName:", e.message));
+    console.log(`[Worker] Job name updated: ${status.gcodeFile}`);
   }
 
   if (!status.gcodeState) return;
-
   const state = status.gcodeState;
 
+  // ── Job started ──────────────────────────────────────────────────────────────
   if (state === "RUNNING" && lastState !== "RUNNING" && lastState !== "PAUSE") {
-    // Reset printerState for the new job — preserve gcodeFile if it was already received
     const prevGcodeFile = printerState.gcodeFile;
     printerState = { ...status };
     if (!printerState.gcodeFile && prevGcodeFile) printerState.gcodeFile = prevGcodeFile;
     filamentUsedAtStart = printerState.filamentUsedMm ?? null;
 
-    // If worker restarted mid-print, resume the existing running job
-    const existing = await prisma.printJob.findFirst({
-      where: { status: "running" },
-      orderBy: { startedAt: "desc" },
-    });
-
-    if (existing) {
-      currentJob = { id: existing.id, fileName: existing.fileName };
-      console.log(`[Worker] Resumed tracking job: ${existing.fileName}`);
-    } else {
-      const fileName = printerState.gcodeFile ?? "unknown";
-      const job = await prisma.printJob.create({
-        data: { fileName, status: "running", startedAt: new Date() },
-      });
-      currentJob = { id: job.id, fileName: job.fileName };
-      console.log(`[Worker] Print started: ${job.fileName}`);
+    // Check if a job is already running on the VPS (worker restart recovery)
+    try {
+      const existing = await api<{ id: number; fileName: string; startedAt: string } | null>(
+        "GET", "/api/worker/jobs?status=running"
+      );
+      if (existing) {
+        currentJob = { id: existing.id, fileName: existing.fileName, startedAt: new Date(existing.startedAt) };
+        console.log(`[Worker] Resumed tracking job #${existing.id}: ${existing.fileName}`);
+      } else {
+        const fileName = printerState.gcodeFile ?? "unknown";
+        const job = await api<{ id: number; fileName: string; startedAt: string }>(
+          "POST", "/api/worker/jobs", { fileName, startedAt: new Date().toISOString() }
+        );
+        currentJob = { id: job.id, fileName: job.fileName, startedAt: new Date(job.startedAt) };
+        console.log(`[Worker] Print started: ${job.fileName} (#${job.id})`);
+      }
+    } catch (e) {
+      console.error("[API] Job create:", (e as Error).message);
     }
 
-    // Fetch per-color usage from printer FTP in the background (non-blocking)
+    // FTP: fetch per-color filament usage from printer in background
     ftpFilamentUsage = null;
     ftpFileName = null;
     readFilamentUsageFromPrinter(PRINTER_IP, PRINTER_ACCESS_CODE, printerState.gcodeFile)
@@ -118,14 +144,11 @@ client.onStatus(async (status) => {
         if (result) {
           ftpFilamentUsage = result.filamentUsage;
           ftpFileName = result.fileName;
-          // Update job filename with actual model name from printer if we got one
           if (currentJob && ftpFileName && ftpFileName !== "unknown") {
-            prisma.printJob.update({
-              where: { id: currentJob.id },
-              data: { fileName: ftpFileName },
-            }).catch(() => {});
+            api("PATCH", `/api/worker/jobs/${currentJob.id}`, { fileName: ftpFileName })
+              .catch((e) => console.error("[API] PATCH FTP fileName:", e.message));
           }
-          console.log(`[FTP] Per-color data ready for job — ${ftpFileName}: ${ftpFilamentUsage?.map((f) => `${f.colorHex} ${f.grams}g`).join(", ") ?? "none"}`);
+          console.log(`[FTP] Per-color ready — ${ftpFileName}: ${ftpFilamentUsage?.map((f) => `${f.colorHex} ${f.grams}g`).join(", ") ?? "none"}`);
         }
       })
       .catch((err) => {
@@ -133,61 +156,62 @@ client.onStatus(async (status) => {
       });
   }
 
+  // ── Job finished ─────────────────────────────────────────────────────────────
   if (currentJob && (state === "FINISH" || state === "FAILED" || state === "CANCEL")) {
     const finalStatus =
       state === "FINISH" ? "completed" : state === "FAILED" ? "failed" : "cancelled";
 
-    // Compute delta from start snapshot if available; otherwise use absolute value
     const rawMm = printerState.filamentUsedMm;
-    let filamentUsedG = printerState.filamentUsedG ?? null;
-
+    let filamentUsedGrams = printerState.filamentUsedG ?? null;
     if (rawMm !== undefined && filamentUsedAtStart !== null) {
       const deltaMm = rawMm - filamentUsedAtStart;
-      // PLA 1.75mm: π × 0.875² × density 1.24 ≈ 2.98 g/m
-      filamentUsedG = Math.round((deltaMm / 1000) * 2.98);
-      console.log(`[Worker] filament delta: ${deltaMm}mm (start=${filamentUsedAtStart}mm) → ${filamentUsedG}g`);
+      filamentUsedGrams = Math.round((deltaMm / 1000) * 2.98);
+      console.log(`[Worker] filament delta: ${deltaMm}mm → ${filamentUsedGrams}g`);
     }
 
-    const durationSeconds = printerState.printRealDuration;
+    const finishedAt = new Date();
+    const durationSeconds = printerState.printRealDuration
+      ?? Math.round((finishedAt.getTime() - currentJob.startedAt.getTime()) / 1000);
 
-    await prisma.printJob.update({
-      where: { id: currentJob.id },
-      data: {
+    // Build local 3mf usage if FTP didn't return anything
+    let localFtpUsage = ftpFilamentUsage;
+    if (!localFtpUsage || localFtpUsage.length === 0) {
+      const gcodeFolder = process.env.GCODE_FOLDER;
+      if (gcodeFolder) {
+        const usage = readFilamentUsageFrom3mf(gcodeFolder, printerState.gcodeFile ?? "") ??
+                      readFilamentUsageFrom3mfRecent(gcodeFolder, 2);
+        if (usage && usage.length > 0) {
+          localFtpUsage = usage;
+          console.log(`[Worker] Using local .3mf data`);
+        }
+      }
+    }
+
+    try {
+      await api("POST", `/api/worker/jobs/${currentJob.id}/finish`, {
         status: finalStatus,
-        finishedAt: new Date(),
-        filamentUsedGrams: filamentUsedG ?? null,
-        durationSeconds: durationSeconds ?? null,
-      },
-    });
+        filamentUsedGrams,
+        durationSeconds,
+        ftpUsage: localFtpUsage ?? null,
+        vtTray: printerState.vtTray ?? null,
+      });
+      console.log(`[Worker] Print ${finalStatus}: ${currentJob.fileName} — ${filamentUsedGrams ?? "?"}g`);
+    } catch (e) {
+      console.error("[API] finish:", (e as Error).message);
+    }
 
-    await deductFilamentStock(filamentUsedG, currentJob.id, currentJob.fileName, ftpFilamentUsage, printerState.vtTray ?? null);
-
-    console.log(`[Worker] Print ${finalStatus}: ${currentJob.fileName} — ${filamentUsedG ?? "?"}g used`);
     currentJob = null;
     filamentUsedAtStart = null;
     ftpFilamentUsage = null;
     ftpFileName = null;
-    // NOTE: do NOT reset printerState here — the final filament_used may arrive
-    // in a message slightly after gcode_state=FINISH. Reset on next RUNNING start.
   }
 
+  // ── HMS errors ───────────────────────────────────────────────────────────────
   if (status.hmsErrors?.length) {
     for (const err of status.hmsErrors) {
-      const existing = await prisma.issue.findFirst({
-        where: { code: err.code, status: { not: "resolved" } },
-      });
-      if (!existing) {
-        await prisma.issue.create({
-          data: {
-            type: "hms",
-            severity: "error",
-            code: err.code,
-            title: resolveHmsTitle(err.code),
-            printJobId: currentJob?.id,
-          },
-        });
-        console.log(`[Worker] HMS issue logged: ${err.code}`);
-      }
+      api("POST", "/api/worker/issues", { code: err.code, printJobId: currentJob?.id })
+        .catch((e) => console.error("[API] issue:", e.message));
+      console.log(`[Worker] HMS issue: ${err.code}`);
     }
   }
 
@@ -195,120 +219,9 @@ client.onStatus(async (status) => {
 });
 
 client.connect();
-console.log("[Worker] Printer MQTT worker started");
+console.log("[Worker] Started — reporting to", WORKER_API_URL);
 
 process.on("SIGINT", async () => {
   client.disconnect();
-  await prisma.$disconnect();
   process.exit(0);
 });
-
-function resolveHmsTitle(code: string): string {
-  const known: Record<string, string> = {
-    "07000000_07000000": "Filament jam detected",
-    "05000000_05000000": "Nozzle temperature fault",
-    "03000000_03000000": "Bed temperature fault",
-    "0C000000_0C000000": "Fan error detected",
-  };
-  return known[code] ?? `HMS error: ${code}`;
-}
-
-async function deductFilamentStock(
-  totalGrams: number | null,
-  jobId: number,
-  gcodeFile: string,
-  ftpUsage: FilamentUsage[] | null,
-  vtTray: import("../lib/mqtt/bambu-client").VtTray | null
-) {
-  const gcodeFolder = process.env.GCODE_FOLDER;
-  const filaments = await prisma.filament.findMany({ where: { isActive: true } });
-
-  type PendingItem = {
-    colorHex: string;
-    grams: number;
-    filamentId: number | null;
-    filamentLabel: string;
-    editable: boolean;
-  };
-
-  const toItems = (usage: FilamentUsage[]): PendingItem[] =>
-    usage.map((u) => {
-      const match = filaments.find(
-        (f) => (f.colorHex ?? "").replace("#", "").toLowerCase() === u.colorHex.replace("#", "").toLowerCase()
-      );
-      return {
-        colorHex: u.colorHex,
-        grams: u.grams,
-        filamentId: match?.id ?? null,
-        filamentLabel: match ? `${match.brand} ${match.material} — ${match.color}` : "Sin coincidencia",
-        editable: false,
-      };
-    });
-
-  let pending: PendingItem[] = [];
-
-  // Source 1 — FTP: per-color data read directly from the printer (most accurate)
-  if (ftpUsage && ftpUsage.length > 0) {
-    pending = toItems(ftpUsage);
-    console.log(`[Worker] Using FTP per-color data for job ${jobId}`);
-  }
-
-  // Source 2 — Local .3mf: per-color from file in GCODE_FOLDER
-  if (pending.length === 0 && gcodeFolder) {
-    const usage = readFilamentUsageFrom3mf(gcodeFolder, gcodeFile) ??
-                  readFilamentUsageFrom3mfRecent(gcodeFolder, 2);
-    if (usage && usage.length > 0) {
-      pending = toItems(usage);
-      console.log(`[Worker] Using local .3mf per-color data for job ${jobId}`);
-    }
-  }
-
-  // Source 3 — MQTT total: single-filament deduction using computed grams
-  // Use vt_tray color to find the exact filament, fall back to most recently updated
-  if (pending.length === 0 && totalGrams && totalGrams > 0) {
-    let active = vtTray
-      ? filaments.find(
-          (f) => (f.colorHex ?? "").replace("#", "").toLowerCase() === vtTray.colorHex.replace("#", "").toLowerCase()
-        ) ?? null
-      : null;
-
-    if (!active) {
-      active = await prisma.filament.findFirst({ where: { isActive: true }, orderBy: { updatedAt: "desc" } });
-    }
-
-    if (active) {
-      const source = vtTray ? "vt_tray color" : "most recent";
-      pending = [{
-        colorHex: vtTray?.colorHex ?? active.colorHex ?? "#888888",
-        grams: totalGrams,
-        filamentId: active.id,
-        filamentLabel: `${active.brand} ${active.material} — ${active.color}`,
-        editable: false,
-      }];
-      console.log(`[Worker] Using MQTT total (${totalGrams}g) matched by ${source} for job ${jobId}`);
-    }
-  }
-
-  // Source 4 — Manual: show active filaments at 0g for user to fill in
-  if (pending.length === 0 && filaments.length > 0) {
-    pending = filaments.slice(0, 3).map((f) => ({
-      colorHex: f.colorHex ?? "#888888",
-      grams: 0,
-      filamentId: f.id,
-      filamentLabel: `${f.brand} ${f.material} — ${f.color}`,
-      editable: true,
-    }));
-    console.log(`[Worker] No automatic data — showing manual entry for job ${jobId}`);
-  }
-
-  if (pending.length === 0) return;
-
-  await prisma.printJob.update({
-    where: { id: jobId },
-    data: { pendingDeduction: JSON.stringify(pending) },
-  });
-  console.log(
-    `[Worker] Pending deduction saved for job ${jobId}:`,
-    pending.map((p) => `${p.filamentLabel} ${p.grams}g${p.editable ? " (editable)" : ""}`).join(", ")
-  );
-}

@@ -23,9 +23,12 @@ interface CatalogItemData {
   name: string;
   description: string | null;
   photo: string | null;
+  photos?: string | null;
   price: number | null;
   colorVariants: string | null;
   isPublished: boolean;
+  wholesalePrice?: number | null;
+  wholesaleMinQty?: number | null;
   entries: Entry[];
 }
 
@@ -48,6 +51,13 @@ export function CatalogItemCard({ item, allQuotes }: Props) {
   const colorVariants: { id: string; label: string; price: string }[] = (() => {
     try { return JSON.parse(item.colorVariants ?? "[]"); } catch { return []; }
   })();
+
+  const photoList: string[] = (() => {
+    try { return JSON.parse(item.photos ?? "[]"); } catch { return []; }
+  })();
+  if (photoList.length === 0 && item.photo) photoList.push(item.photo);
+  const mainPhoto = photoList[0] ?? null;
+  const extraCount = photoList.length - 1;
 
   const fmtPrice = (v: string) => {
     const n = parseFloat(v);
@@ -84,15 +94,19 @@ export function CatalogItemCard({ item, allQuotes }: Props) {
           className="relative flex items-center justify-center"
           style={{ height: "180px", background: "var(--page-bg)", flexShrink: 0 }}
         >
-          {item.photo ? (
+          {mainPhoto ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={item.photo}
-              alt={item.name}
-              className="w-full h-full object-cover"
-            />
+            <img src={mainPhoto} alt={item.name} className="w-full h-full object-cover" />
           ) : (
             <Package size={40} strokeWidth={1.2} style={{ color: "var(--border)" }} />
+          )}
+          {extraCount > 0 && (
+            <span
+              className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md text-xs font-medium"
+              style={{ background: "oklch(0 0 0 / 0.55)", color: "white", fontSize: "10px" }}
+            >
+              +{extraCount} foto{extraCount !== 1 ? "s" : ""}
+            </span>
           )}
           {isCombo && (
             <span
@@ -163,6 +177,16 @@ export function CatalogItemCard({ item, allQuotes }: Props) {
           )}
 
           <div className="mt-auto pt-3" style={{ borderTop: "1px solid var(--border)" }}>
+            {item.wholesalePrice != null && item.wholesaleMinQty != null && (
+              <div className="flex items-center justify-between mb-1">
+                <span style={{ fontSize: "11px", color: "var(--t3)" }}>
+                  Mayorista +{item.wholesaleMinQty}u
+                </span>
+                <span style={{ fontSize: "12px", color: "var(--t2)", fontVariantNumeric: "tabular-nums", fontWeight: 500 }}>
+                  $ {item.wholesalePrice.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </div>
+            )}
             <div className="flex items-center justify-between">
               <span style={{ fontSize: "18px", fontWeight: 700, color: "var(--t1)", fontVariantNumeric: "tabular-nums" }}>
                 $ {derivedPrice.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}

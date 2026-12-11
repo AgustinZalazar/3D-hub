@@ -10,9 +10,11 @@ import {
   useCalculator,
   defaultState,
   buildSummary,
+  computeVariantSalePrice,
   type CalculatorState,
   type FilamentRow,
   type MaterialRow,
+  type ColorVariantRow,
 } from "@/lib/calculator/use-calculator";
 
 interface PlateInfo {
@@ -64,6 +66,8 @@ export function CalculatorClient({ filaments, printerProfiles, models, initialDa
   const [saveName, setSaveName] = useState(initialData?.quoteName ?? "");
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [priceOverride, setPriceOverride] = useState<number | null>(null);
+  const [showVariants, setShowVariants] = useState(false);
   const [showModelModal, setShowModelModal] = useState(false);
   const [modelSearch, setModelSearch] = useState("");
   const [geometryCache, setGeometryCache] = useState<Record<string, { totalGrams: number; estimatedSeconds: number | null; filaments: Model["filaments"]; plates?: PlateInfo[]; dataSource: Model["dataSource"] }>>({});
@@ -76,6 +80,14 @@ export function CalculatorClient({ filaments, printerProfiles, models, initialDa
   const [savingProfile, setSavingProfile] = useState(false);
 
   const result = useCalculator(state);
+
+  const variantPrices = useMemo(() => {
+    const prices: Record<string, number> = {};
+    for (const v of state.colorVariants) {
+      prices[v.id] = computeVariantSalePrice(state, v);
+    }
+    return prices;
+  }, [state]);
 
   const set = useCallback(<K extends keyof CalculatorState>(key: K, value: CalculatorState[K]) => {
     setState((prev) => ({ ...prev, [key]: value }));
@@ -253,45 +265,122 @@ export function CalculatorClient({ filaments, printerProfiles, models, initialDa
     }));
   }
 
+  function addColorVariant() {
+    setState((prev) => ({
+      ...prev,
+      colorVariants: [...prev.colorVariants, { id: uid(), label: "", filamentOverrides: [] }],
+    }));
+    setShowVariants(true);
+  }
+
+  function removeColorVariant(id: string) {
+    setState((prev) => ({
+      ...prev,
+      colorVariants: prev.colorVariants.filter((v) => v.id !== id),
+    }));
+  }
+
+  function updateVariantLabel(id: string, label: string) {
+    setState((prev) => ({
+      ...prev,
+      colorVariants: prev.colorVariants.map((v) => (v.id === id ? { ...v, label } : v)),
+    }));
+  }
+
+  function selectVariantFilament(variantId: string, rowId: string, filamentId: string) {
+    const fl = filaments.find((f) => f.id === parseInt(filamentId));
+    const mainRow = state.filaments.find((f) => f.id === rowId);
+    setState((prev) => ({
+      ...prev,
+      colorVariants: prev.colorVariants.map((v) =>
+        v.id !== variantId ? v : {
+          ...v,
+          filamentOverrides: filamentId
+            ? [
+                ...v.filamentOverrides.filter((o) => o.rowId !== rowId),
+                {
+                  rowId,
+                  filamentId: fl?.id ?? null,
+                  pricePerKg: fl?.pricePerKg != null ? String(fl.pricePerKg) : "",
+                  grams: mainRow?.grams ?? "",
+                },
+              ]
+            : v.filamentOverrides.filter((o) => o.rowId !== rowId),
+        }
+      ),
+    }));
+  }
+
+  function updateVariantGrams(variantId: string, rowId: string, grams: string) {
+    setState((prev) => ({
+      ...prev,
+      colorVariants: prev.colorVariants.map((v) =>
+        v.id !== variantId ? v : {
+          ...v,
+          filamentOverrides: v.filamentOverrides.map((o) =>
+            o.rowId === rowId ? { ...o, grams } : o
+          ),
+        }
+      ),
+    }));
+  }
+
+  const isEditing = !!initialData?.quoteId;
+
   async function saveQuote() {
     if (!saveName.trim()) return;
     setSaving(true);
-    await fetch("/api/quotes", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: saveName.trim(),
-        modelFiles: selectedModels,
-        filamentsData: state.filaments.map((f) => ({
-          filamentId: f.filamentId,
-          label: f.label,
-          pricePerKg: parseFloat(f.pricePerKg) || 0,
-          grams: parseFloat(f.grams) || 0,
-        })),
-        printHours: state.printHours,
-        printMinutes: state.printMinutes,
-        wattage: state.wattage,
-        kwHPrice: state.kwHPrice,
-        lifeHours: state.lifeHours,
-        partsPrice: state.partsPrice,
-        errorMarginPct: state.errorMarginPct,
-        externalMaterials: state.externalMaterials.map((m) => ({
-          name: m.name,
-          price: parseFloat(m.price) || 0,
-        })),
-        fixedCosts: state.fixedCosts,
-        profitMode: state.profitMode,
-        profitValue: state.profitValue,
-        commissionPct: state.commissionPct,
-        productionCost: result.productionCost,
-        totalCost: result.totalCost,
-        salePrice: result.salePrice,
-        salePriceWithFee: result.salePriceWithFee,
-      }),
-    });
+
+    const payload = {
+      name: saveName.trim(),
+      modelFiles: selectedModels,
+      filamentsData: state.filaments.map((f) => ({
+        filamentId: f.filamentId,
+        label: f.label,
+        pricePerKg: parseFloat(f.pricePerKg) || 0,
+        grams: parseFloat(f.grams) || 0,
+      })),
+      printHours: state.printHours,
+      printMinutes: state.printMinutes,
+      wattage: state.wattage,
+      kwHPrice: state.kwHPrice,
+      lifeHours: state.lifeHours,
+      partsPrice: state.partsPrice,
+      errorMarginPct: state.errorMarginPct,
+      externalMaterials: state.externalMaterials.map((m) => ({
+        name: m.name,
+        price: parseFloat(m.price) || 0,
+      })),
+      fixedCosts: state.fixedCosts,
+      colorVariants: state.colorVariants,
+      profitMode: state.profitMode,
+      profitValue: state.profitValue,
+      commissionPct: state.commissionPct,
+      productionCost: result.productionCost,
+      totalCost: result.totalCost,
+      salePrice: priceOverride ?? result.salePrice,
+      salePriceWithFee: priceOverride != null
+        ? (parseFloat(state.commissionPct) > 0 ? priceOverride / (1 - parseFloat(state.commissionPct) / 100) : priceOverride)
+        : result.salePriceWithFee,
+    };
+
+    if (isEditing) {
+      await fetch(`/api/quotes/${initialData!.quoteId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    } else {
+      await fetch("/api/quotes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    }
+
     setSaving(false);
     setShowSaveModal(false);
-    setSaveName("");
+    if (!isEditing) setSaveName("");
     router.refresh();
   }
 
@@ -429,13 +518,15 @@ export function CalculatorClient({ filaments, printerProfiles, models, initialDa
                             <span style={{ fontSize: "10px", color: "var(--accent)", marginLeft: "2px" }}>{resolved.plates.length}p</span>
                           )}
                           {resolved.totalGrams === 0 && !isLoading && resolvedSource !== "slice_info" && (
-                            <button
-                              type="button"
+                            <span
+                              role="button"
+                              tabIndex={0}
                               onClick={(e) => { e.stopPropagation(); sliceModel(m.fileName); }}
+                              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); sliceModel(m.fileName); } }}
                               style={{ fontSize: "9px", color: "var(--accent)", fontWeight: 600, background: "var(--accent-bg)", border: "1px solid var(--accent-border)", borderRadius: "4px", padding: "1px 5px", cursor: "pointer" }}
                             >
                               Slicear
-                            </button>
+                            </span>
                           )}
                         </div>
                       </div>
@@ -571,6 +662,84 @@ export function CalculatorClient({ filaments, printerProfiles, models, initialDa
           >
             <Plus size={14} /> Agregar filamento
           </button>
+        </div>
+
+        {/* Color variants */}
+        <div className="card">
+          <button
+            type="button"
+            onClick={() => setShowVariants((v) => !v)}
+            className="w-full flex items-center justify-between p-4"
+          >
+            <div className="flex items-center gap-2">
+              <p className="section-title">Variantes de color</p>
+              {state.colorVariants.length > 0 && (
+                <span style={{ fontSize: "11px", color: "var(--t3)" }}>{state.colorVariants.length} variante{state.colorVariants.length > 1 ? "s" : ""}</span>
+              )}
+            </div>
+            {showVariants ? <ChevronUp size={15} style={{ color: "var(--t3)" }} /> : <ChevronDown size={15} style={{ color: "var(--t3)" }} />}
+          </button>
+          {showVariants && (
+            <div className="px-4 pb-4">
+              {state.colorVariants.length === 0 ? (
+                <p style={{ fontSize: "13px", color: "var(--t3)", marginBottom: "12px" }}>
+                  Agregá colores alternativos para ver el precio por cada uno.
+                </p>
+              ) : (
+                <div style={{ marginBottom: "12px" }} className="space-y-2">
+                  {state.colorVariants.map((v) => (
+                    <div key={v.id} className="rounded-lg p-3" style={{ background: "var(--page-bg)", border: "1px solid var(--border)" }}>
+                      <div className="flex items-center gap-2 mb-2">
+                        <input
+                          type="text"
+                          value={v.label}
+                          onChange={(e) => updateVariantLabel(v.id, e.target.value)}
+                          placeholder="Ej: Rojo, Verde, Azul..."
+                          className="field-input flex-1"
+                          style={{ fontSize: "12px" }}
+                        />
+                        <span style={{ fontSize: "12px", fontWeight: 600, color: variantPrices[v.id] ? "var(--accent)" : "var(--t3)", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                          {variantPrices[v.id] ? `$ ${fmt(variantPrices[v.id])}` : "—"}
+                        </span>
+                        <button type="button" onClick={() => removeColorVariant(v.id)} style={{ color: "var(--t3)" }}>
+                          <X size={13} />
+                        </button>
+                      </div>
+                      {state.filaments.map((f, fi) => {
+                        const override = v.filamentOverrides.find((o) => o.rowId === f.id);
+                        return (
+                          <div key={f.id} className="flex items-center gap-2 mt-1.5">
+                            <span style={{ fontSize: "11px", color: "var(--t3)", whiteSpace: "nowrap", minWidth: "50px" }}>Fil. {fi + 1}:</span>
+                            <select
+                              className="field-input flex-1"
+                              style={{ fontSize: "12px" }}
+                              value={override?.filamentId ?? ""}
+                              onChange={(e) => selectVariantFilament(v.id, f.id, e.target.value)}
+                            >
+                              <option value="">— Principal —</option>
+                              {filaments.map((fl) => (
+                                <option key={fl.id} value={fl.id}>
+                                  {fl.brand} {fl.color} {fl.material}{fl.pricePerKg ? ` — $${fl.pricePerKg.toLocaleString()}` : ""}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={addColorVariant}
+                className="flex items-center gap-1.5"
+                style={{ color: "var(--accent)", fontSize: "13px", fontWeight: 500 }}
+              >
+                <Plus size={14} /> Agregar variante
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Print time */}
@@ -771,7 +940,7 @@ export function CalculatorClient({ filaments, printerProfiles, models, initialDa
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors"
               style={{ background: "var(--accent)", color: "white", fontSize: "12px", fontWeight: 600 }}
             >
-              <Save size={12} /> Guardar
+              <Save size={12} /> {isEditing ? "Actualizar" : "Guardar"}
             </button>
           </div>
 
@@ -779,19 +948,61 @@ export function CalculatorClient({ filaments, printerProfiles, models, initialDa
           <div className="rounded-lg p-4 mb-4" style={{ background: "var(--page-bg)", border: "1px solid var(--border)" }}>
             <p style={{ fontSize: "11px", color: "var(--t3)", fontWeight: 500, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "4px" }}>Total a cobrar</p>
             <p style={{ fontSize: "26px", fontWeight: 700, color: "var(--t1)", letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums" }}>
-              $ {fmt(result.salePrice)}
+              $ {fmt(priceOverride ?? result.salePrice)}
             </p>
+            {priceOverride != null && (
+              <p style={{ fontSize: "11px", color: "var(--t3)", marginTop: "2px" }}>
+                Calculado: $ {fmt(result.salePrice)}
+                <button
+                  type="button"
+                  onClick={() => setPriceOverride(null)}
+                  style={{ marginLeft: "6px", color: "var(--accent)", textDecoration: "underline", cursor: "pointer", background: "none", border: "none", padding: 0, fontSize: "11px", fontFamily: "inherit" }}
+                >
+                  restablecer
+                </button>
+              </p>
+            )}
             {parseFloat(state.commissionPct) > 0 && (
               <p style={{ fontSize: "12px", color: "var(--t3)", marginTop: "2px" }}>
-                Con comisión (+{state.commissionPct}%): <strong style={{ color: "var(--t2)" }}>$ {fmt(result.salePriceWithFee)}</strong>
+                Con comisión (+{state.commissionPct}%): <strong style={{ color: "var(--t2)" }}>$ {fmt(
+                  priceOverride != null
+                    ? priceOverride / (1 - parseFloat(state.commissionPct) / 100)
+                    : result.salePriceWithFee
+                )}</strong>
               </p>
             )}
             <p style={{ fontSize: "12px", color: "var(--t3)", marginTop: "2px" }}>
-              Ganancia: $ {fmt(result.profit)}
+              Ganancia: $ {fmt(priceOverride != null ? priceOverride - result.totalCost : result.profit)}
               {state.profitMode === "multiplier" && parseFloat(state.profitValue) > 0 && (
                 <span> (×{state.profitValue} sobre costo)</span>
               )}
             </p>
+            {/* Round buttons */}
+            <div className="flex items-center gap-1.5 mt-3 pt-3" style={{ borderTop: "1px solid var(--border-subtle)" }}>
+              <span style={{ fontSize: "11px", color: "var(--t3)", marginRight: "2px" }}>Redondear al:</span>
+              {[50, 100, 500].map((step) => {
+                const rounded = Math.ceil((result.salePrice) / step) * step;
+                const active = priceOverride === rounded;
+                return (
+                  <button
+                    key={step}
+                    type="button"
+                    onClick={() => setPriceOverride(active ? null : rounded)}
+                    className="px-2 py-0.5 rounded transition-colors"
+                    style={{
+                      fontSize: "11px",
+                      fontWeight: 500,
+                      background: active ? "var(--accent)" : "var(--card-bg)",
+                      color: active ? "white" : "var(--t2)",
+                      border: `1px solid ${active ? "var(--accent)" : "var(--border)"}`,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {step}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Copy button */}
@@ -836,6 +1047,30 @@ export function CalculatorClient({ filaments, printerProfiles, models, initialDa
               )}
               <ResultRow label="Total de costos" value={result.totalCost} bold />
             </div>
+
+            {state.colorVariants.length > 0 && (
+              <div style={{ borderTop: "1px solid var(--border)", paddingTop: "10px", marginTop: "10px" }}>
+                <p style={{ fontSize: "10px", fontWeight: 600, color: "var(--t3)", textTransform: "uppercase", letterSpacing: "0.07em", marginBottom: "8px" }}>
+                  Variantes
+                </p>
+                <div className="space-y-1">
+                  <div className="flex justify-between items-baseline">
+                    <span style={{ fontSize: "12px", color: "var(--t3)" }}>Base</span>
+                    <span style={{ fontSize: "12px", color: "var(--t2)", fontVariantNumeric: "tabular-nums" }}>
+                      $ {fmt(priceOverride ?? result.salePrice)}
+                    </span>
+                  </div>
+                  {state.colorVariants.map((v) => (
+                    <div key={v.id} className="flex justify-between items-baseline">
+                      <span style={{ fontSize: "12px", color: "var(--t3)" }}>{v.label || "Sin nombre"}</span>
+                      <span style={{ fontSize: "12px", color: "var(--t2)", fontVariantNumeric: "tabular-nums" }}>
+                        $ {fmt(variantPrices[v.id] ?? 0)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -849,7 +1084,9 @@ export function CalculatorClient({ filaments, printerProfiles, models, initialDa
           <div className="absolute inset-0" style={{ background: "oklch(0.145 0.015 265 / 0.30)", backdropFilter: "blur(2px)" }} />
           <div className="relative card p-5" style={{ width: "360px" }}>
             <div className="flex items-center justify-between mb-4">
-              <p style={{ fontWeight: 600, fontSize: "14px", color: "var(--t1)" }}>Guardar cotización</p>
+              <p style={{ fontWeight: 600, fontSize: "14px", color: "var(--t1)" }}>
+                {isEditing ? "Actualizar cotización" : "Guardar cotización"}
+              </p>
               <button type="button" onClick={() => setShowSaveModal(false)} style={{ color: "var(--t3)" }}>
                 <X size={16} />
               </button>
@@ -875,7 +1112,7 @@ export function CalculatorClient({ filaments, printerProfiles, models, initialDa
               </div>
               <div className="flex justify-between">
                 <span>Precio de venta</span>
-                <strong style={{ color: "var(--t1)" }}>$ {fmt(result.salePrice)}</strong>
+                <strong style={{ color: "var(--t1)" }}>$ {fmt(priceOverride ?? result.salePrice)}</strong>
               </div>
             </div>
             <button
@@ -884,7 +1121,7 @@ export function CalculatorClient({ filaments, printerProfiles, models, initialDa
               disabled={saving || !saveName.trim()}
               className="btn-primary w-full"
             >
-              {saving ? "Guardando..." : "Guardar producto"}
+              {saving ? (isEditing ? "Actualizando..." : "Guardando...") : (isEditing ? "Actualizar" : "Guardar producto")}
             </button>
           </div>
         </div>

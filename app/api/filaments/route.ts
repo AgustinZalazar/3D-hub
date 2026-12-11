@@ -1,6 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/client";
 
+export async function GET() {
+  const filaments = await prisma.filament.findMany({
+    where: { isActive: true },
+    orderBy: { brand: "asc" },
+  });
+  return NextResponse.json(filaments);
+}
+
 export async function POST(req: NextRequest) {
   const body = await req.json();
   const { brand, material, color, colorHex, initialWeight, currentWeight, spoolWeight, pricePerKg, notes } = body;

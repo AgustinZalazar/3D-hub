@@ -9,6 +9,9 @@ export async function GET() {
   return NextResponse.json(quotes);
 }
 
+const f = (v: unknown, def = 0) => { const n = parseFloat(String(v ?? def)); return isNaN(n) ? def : n; };
+const i = (v: unknown, def = 0) => { const n = parseInt(String(v ?? def)); return isNaN(n) ? def : n; };
+
 export async function POST(req: NextRequest) {
   const body = await req.json();
 
@@ -17,23 +20,24 @@ export async function POST(req: NextRequest) {
       name:              body.name ?? "Sin nombre",
       modelFiles:        body.modelFiles        ? JSON.stringify(body.modelFiles)        : null,
       filamentsData:     JSON.stringify(body.filamentsData     ?? []),
-      printHours:        parseFloat(body.printHours   ?? "0"),
-      printMinutes:      parseFloat(body.printMinutes ?? "0"),
-      printerProfileId:  body.printerProfileId  ? parseInt(body.printerProfileId) : null,
-      wattage:           parseFloat(body.wattage        ?? "65"),
-      kwHPrice:          parseFloat(body.kwHPrice       ?? "0"),
-      lifeHours:         parseInt(body.lifeHours        ?? "5000"),
-      partsPrice:        parseFloat(body.partsPrice     ?? "0"),
-      errorMarginPct:    parseFloat(body.errorMarginPct ?? "15"),
+      printHours:        f(body.printHours,   0),
+      printMinutes:      f(body.printMinutes, 0),
+      printerProfile:    body.printerProfileId ? { connect: { id: i(body.printerProfileId) } } : undefined,
+      wattage:           f(body.wattage,        65),
+      kwHPrice:          f(body.kwHPrice,        0),
+      lifeHours:         i(body.lifeHours,    5000),
+      partsPrice:        f(body.partsPrice,      0),
+      errorMarginPct:    f(body.errorMarginPct, 15),
       externalMaterials: JSON.stringify(body.externalMaterials ?? []),
-      fixedCosts:        parseFloat(body.fixedCosts     ?? "0"),
+      colorVariants:     body.colorVariants ? JSON.stringify(body.colorVariants) : null,
+      fixedCosts:        f(body.fixedCosts,      0),
       profitMode:        body.profitMode  ?? "multiplier",
-      profitValue:       parseFloat(body.profitValue    ?? "4"),
-      commissionPct:     parseFloat(body.commissionPct  ?? "0"),
-      productionCost:    body.productionCost   != null ? parseFloat(body.productionCost)   : null,
-      totalCost:         body.totalCost        != null ? parseFloat(body.totalCost)        : null,
-      salePrice:         body.salePrice        != null ? parseFloat(body.salePrice)        : null,
-      salePriceWithFee:  body.salePriceWithFee != null ? parseFloat(body.salePriceWithFee) : null,
+      profitValue:       f(body.profitValue,     4),
+      commissionPct:     f(body.commissionPct,   0),
+      productionCost:    body.productionCost   != null ? f(body.productionCost)   : null,
+      totalCost:         body.totalCost        != null ? f(body.totalCost)        : null,
+      salePrice:         body.salePrice        != null ? f(body.salePrice)        : null,
+      salePriceWithFee:  body.salePriceWithFee != null ? f(body.salePriceWithFee) : null,
     },
   });
 
