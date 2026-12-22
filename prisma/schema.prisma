@@ -17,6 +17,7 @@ model Filament {
   currentWeight Int      // grams
   spoolWeight   Int      @default(200) // weight of empty spool in grams
   pricePerKg    Float?   // cost in local currency per kg
+  category      String   @default("filament") // filament | resin | material
   notes         String?
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())

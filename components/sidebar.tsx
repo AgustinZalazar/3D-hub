@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Package, AlertTriangle, Layers, Box, Calculator, ShoppingBag, BookOpen, Users, TrendingUp } from "lucide-react";
+import { LayoutDashboard, Package, AlertTriangle, Layers, Box, Calculator, ShoppingBag, BookOpen, Users, TrendingUp, Boxes } from "lucide-react";
 
 const nav = [
   { href: "/dashboard",   label: "Dashboard",    icon: LayoutDashboard },
+  { href: "/insumos",     label: "Insumos",      icon: Boxes },
   { href: "/filaments",   label: "Filamentos",   icon: Package },
   { href: "/models",      label: "Modelos",      icon: Box },
   { href: "/calculator",  label: "Calculadora",  icon: Calculator },
