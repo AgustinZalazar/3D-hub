@@ -23,6 +23,28 @@ model Filament {
   updatedAt     DateTime @updatedAt
 
   printJobs PrintJob[]
+  profile   FilamentProfile?
+}
+
+model FilamentProfile {
+  id              Int      @id @default(autoincrement())
+  filamentId      Int      @unique
+  filament        Filament @relation(fields: [filamentId], references: [id], onDelete: Cascade)
+
+  nozzleTempMin   Int?
+  nozzleTempMax   Int?
+  bedTempMin      Int?
+  bedTempMax      Int?
+
+  printSpeedMms   Int?
+  fanSpeedPct     Int?
+
+  retractionMm    Float?
+  retractionSpeed Int?
+
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }
 
 model PrintJob {
