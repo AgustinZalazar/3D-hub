@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { FilamentSpool } from "./filament-spool";
 import { EditFilamentModal } from "./edit-filament-modal";
 import { FilamentProfileModal } from "./filament-profile-modal";
+import { FilamentPriceHistoryModal } from "./filament-price-history-modal";
 import type { Filament } from "@prisma/client";
 
 type FilamentWithCount = Filament & { _count: { printJobs: number } };
@@ -134,6 +135,7 @@ export function FilamentList({ filaments }: { filaments: FilamentWithCount[] }) 
                 </span>
                 <div className="flex items-center gap-0.5">
                   <FilamentProfileModal filamentId={f.id} />
+                  <FilamentPriceHistoryModal filament={f} />
                   <EditFilamentModal filament={f} />
                   <button
                     onClick={() => handleDelete(f.id)}

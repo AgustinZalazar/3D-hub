@@ -22,8 +22,9 @@ model Filament {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  printJobs PrintJob[]
-  profile   FilamentProfile?
+  printJobs    PrintJob[]
+  profile      FilamentProfile?
+  priceHistory FilamentPriceHistory[]
 }
 
 model FilamentProfile {
@@ -45,6 +46,15 @@ model FilamentProfile {
   notes           String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+}
+
+model FilamentPriceHistory {
+  id         Int      @id @default(autoincrement())
+  filamentId Int
+  filament   Filament @relation(fields: [filamentId], references: [id], onDelete: Cascade)
+  pricePerKg Float
+  recordedAt DateTime @default(now())
+  note       String?
 }
 
 model PrintJob {
