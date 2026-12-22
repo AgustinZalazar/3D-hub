@@ -5,6 +5,7 @@ import { Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { FilamentSpool } from "./filament-spool";
 import { EditFilamentModal } from "./edit-filament-modal";
+import { FilamentProfileModal } from "./filament-profile-modal";
 import type { Filament } from "@prisma/client";
 
 type FilamentWithCount = Filament & { _count: { printJobs: number } };
@@ -132,6 +133,7 @@ export function FilamentList({ filaments }: { filaments: FilamentWithCount[] }) 
                   {f._count.printJobs} {f._count.printJobs === 1 ? "print" : "prints"}
                 </span>
                 <div className="flex items-center gap-0.5">
+                  <FilamentProfileModal filamentId={f.id} />
                   <EditFilamentModal filament={f} />
                   <button
                     onClick={() => handleDelete(f.id)}
