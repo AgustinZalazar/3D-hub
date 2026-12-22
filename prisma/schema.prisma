@@ -22,7 +22,17 @@ model Filament {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  printJobs PrintJob[]
+  printJobs    PrintJob[]
+  priceHistory FilamentPriceHistory[]
+}
+
+model FilamentPriceHistory {
+  id         Int      @id @default(autoincrement())
+  filamentId Int
+  filament   Filament @relation(fields: [filamentId], references: [id], onDelete: Cascade)
+  pricePerKg Float
+  recordedAt DateTime @default(now())
+  note       String?
 }
 
 model PrintJob {
