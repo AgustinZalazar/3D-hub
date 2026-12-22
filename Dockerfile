@@ -13,6 +13,7 @@ RUN apk add --no-cache openssl
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+RUN mkdir -p public
 RUN npx prisma generate
 # Temporary DB so Next.js can prerender pages at build time
 ENV DATABASE_URL=file:/tmp/build.db
