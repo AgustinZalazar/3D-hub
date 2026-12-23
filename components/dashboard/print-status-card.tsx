@@ -89,7 +89,32 @@ export function PrintStatusCard() {
     return () => clearInterval(poll);
   }, []);
 
-  if (!jobs || jobs.length === 0) return null;
+  // While loading, render nothing to avoid layout shift
+  if (jobs === undefined) return null;
+
+  // No active jobs: show a single idle printer so the component is visible
+  if (jobs.length === 0) {
+    return (
+      <div className="flex overflow-x-auto gap-4">
+        <div className="card flex flex-col items-center gap-3 p-4 flex-shrink-0" style={{ minWidth: "220px" }}>
+          <ImpresoraAbierta
+            progreso={undefined}
+            texto="Sin impresión activa"
+            ancho={220}
+          />
+          <div className="w-full flex flex-col gap-1">
+            <p
+              className="font-semibold"
+              style={{ fontSize: "14px", color: "var(--t2)", letterSpacing: "-0.015em", lineHeight: 1.2 }}
+            >
+              Sin impresión activa
+            </p>
+            <span style={{ fontSize: "11px", color: "var(--t3)" }}>Impresora inactiva</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex overflow-x-auto gap-4">
