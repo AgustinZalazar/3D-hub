@@ -68,6 +68,8 @@ model PrintJob {
   finishedAt       DateTime?
   createdAt        DateTime  @default(now())
 
+  progressPct      Float?   // 0-100, updated by worker
+  pausado          Boolean  @default(false)
   pendingDeduction String?  // JSON: [{colorHex, grams, filamentId, filamentLabel}]
 
   filamentId Int?
