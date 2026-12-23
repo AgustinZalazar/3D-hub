@@ -10,9 +10,10 @@ export default async function CalculatorPage({
 }) {
   const { quote: quoteId } = await searchParams;
 
-  const [filaments, printerProfiles] = await Promise.all([
+  const [filaments, printerProfiles, supplies] = await Promise.all([
     prisma.filament.findMany({ where: { isActive: true }, orderBy: { brand: "asc" } }),
     prisma.printerProfile.findMany({ orderBy: { isDefault: "desc" } }),
+    prisma.supply.findMany({ where: { isActive: true }, orderBy: { name: "asc" } }),
   ]);
 
   const folder = process.env.GCODE_FOLDER ?? "";
@@ -56,6 +57,7 @@ export default async function CalculatorPage({
       <CalculatorClient
         filaments={filaments}
         printerProfiles={printerProfiles}
+        supplies={supplies}
         models={models.map((m) => ({
           fileName: m.fileName,
           thumbnailEntry: m.thumbnailEntry,

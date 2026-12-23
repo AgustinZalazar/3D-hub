@@ -3,9 +3,9 @@
 import { useState, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { Plus, X, ChevronDown, ChevronUp, Save, Settings2, Copy, Check, Package, Search } from "lucide-react";
+import { Plus, X, ChevronDown, ChevronUp, Save, Settings2, Copy, Check, Package, Search, List } from "lucide-react";
 import Link from "next/link";
-import type { Filament, PrinterProfile } from "@prisma/client";
+import type { Filament, PrinterProfile, Supply } from "@prisma/client";
 import {
   useCalculator,
   defaultState,
@@ -45,6 +45,7 @@ interface InitialData {
 interface Props {
   filaments: Filament[];
   printerProfiles: PrinterProfile[];
+  supplies: Supply[];
   models: Model[];
   initialData?: InitialData | null;
 }
@@ -57,7 +58,7 @@ function uid() {
   return Math.random().toString(36).slice(2);
 }
 
-export function CalculatorClient({ filaments, printerProfiles, models, initialData }: Props) {
+export function CalculatorClient({ filaments, printerProfiles, supplies, models, initialData }: Props) {
   const router = useRouter();
   const [state, setState] = useState<CalculatorState>(() => initialData?.state ?? defaultState());
   const [showExtras, setShowExtras] = useState(false);
@@ -78,6 +79,9 @@ export function CalculatorClient({ filaments, printerProfiles, models, initialDa
   const [showSaveProfile, setShowSaveProfile] = useState(false);
   const [saveProfileName, setSaveProfileName] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
+
+  const [showSuppliesModal, setShowSuppliesModal] = useState(false);
+  const [supplySearch, setSupplySearch] = useState("");
 
   const result = useCalculator(state);
 
@@ -265,6 +269,15 @@ export function CalculatorClient({ filaments, printerProfiles, models, initialDa
     }));
   }
 
+  function addMaterialFromSupply(supply: Supply) {
+    setState((prev) => ({
+      ...prev,
+      externalMaterials: [...prev.externalMaterials, { id: uid(), name: supply.name, price: String(supply.unitPrice) }],
+    }));
+    setShowSuppliesModal(false);
+    setShowExtras(true);
+  }
+
   function addColorVariant() {
     setState((prev) => ({
       ...prev,
@@ -409,8 +422,71 @@ export function CalculatorClient({ filaments, printerProfiles, models, initialDa
     return models.filter((m) => m.fileName.replace(/\.3mf$/i, "").toLowerCase().includes(q));
   }, [models, modelSearch]);
 
+  const filteredSupplies = useMemo(() => {
+    const q = supplySearch.trim().toLowerCase();
+    if (!q) return supplies;
+    return supplies.filter((s) => s.name.toLowerCase().includes(q));
+  }, [supplies, supplySearch]);
+
   return (
     <>
+    {/* ── Supplies picker modal ── */}
+    {showSuppliesModal && (
+      <div
+        style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px" }}
+        onClick={() => setShowSuppliesModal(false)}
+      >
+        <div
+          className="card"
+          style={{ width: "100%", maxWidth: "420px", maxHeight: "70vh", display: "flex", flexDirection: "column", overflow: "hidden" }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div style={{ padding: "14px 16px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", gap: "10px" }}>
+            <div style={{ position: "relative", flex: 1 }}>
+              <Search size={13} style={{ position: "absolute", left: "8px", top: "50%", transform: "translateY(-50%)", color: "var(--t3)", pointerEvents: "none" }} />
+              <input
+                autoFocus
+                type="text"
+                placeholder="Buscar insumo..."
+                value={supplySearch}
+                onChange={(e) => setSupplySearch(e.target.value)}
+                className="field-input"
+                style={{ paddingLeft: "28px", fontSize: "13px", width: "100%" }}
+              />
+            </div>
+            <button onClick={() => setShowSuppliesModal(false)} style={{ color: "var(--t3)", background: "none", border: "none", cursor: "pointer", display: "flex" }}>
+              <X size={16} />
+            </button>
+          </div>
+          <div style={{ overflowY: "auto", flex: 1 }}>
+            {filteredSupplies.length === 0 ? (
+              <p style={{ padding: "24px 16px", textAlign: "center", fontSize: "13px", color: "var(--t3)" }}>
+                {supplies.length === 0 ? "Sin insumos cargados" : "Sin resultados"}
+              </p>
+            ) : (
+              filteredSupplies.map((s) => (
+                <button
+                  key={s.id}
+                  onClick={() => addMaterialFromSupply(s)}
+                  style={{ display: "flex", width: "100%", alignItems: "center", justifyContent: "space-between", padding: "11px 16px", background: "none", border: "none", borderBottom: "1px solid var(--border-subtle)", cursor: "pointer", textAlign: "left" }}
+                  onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = "var(--page-bg)")}
+                  onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = "transparent")}
+                >
+                  <div>
+                    <p style={{ fontSize: "13px", fontWeight: 500, color: "var(--t1)" }}>{s.name}</p>
+                    <p style={{ fontSize: "11px", color: "var(--t3)" }}>{s.unit}</p>
+                  </div>
+                  <span style={{ fontSize: "13px", fontWeight: 600, color: "var(--t1)", fontVariantNumeric: "tabular-nums" }}>
+                    ${s.unitPrice.toLocaleString("es-AR")}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+    )}
+
     {/* ── Model picker modal ── */}
     {showModelModal && (
       <div
@@ -883,9 +959,16 @@ export function CalculatorClient({ filaments, printerProfiles, models, initialDa
               </button>
             </div>
           ))}
-          <button type="button" onClick={addMaterial} className="flex items-center gap-1.5 mt-1" style={{ color: "var(--accent)", fontSize: "13px", fontWeight: 500 }}>
-            <Plus size={14} /> Agregar material
-          </button>
+          <div className="flex items-center gap-3 mt-1">
+            <button type="button" onClick={addMaterial} className="flex items-center gap-1.5" style={{ color: "var(--accent)", fontSize: "13px", fontWeight: 500 }}>
+              <Plus size={14} /> Agregar material
+            </button>
+            {supplies.length > 0 && (
+              <button type="button" onClick={() => { setSupplySearch(""); setShowSuppliesModal(true); }} className="flex items-center gap-1.5" style={{ color: "var(--t3)", fontSize: "13px", fontWeight: 500 }}>
+                <List size={14} /> Desde insumos
+              </button>
+            )}
+          </div>
           <div className="mt-3 pt-3" style={{ borderTop: "1px solid var(--border)" }}>
             <NumField label="Insumos fijos (diseño, postprocesado)" unit="$" value={state.fixedCosts} onChange={(v) => set("fixedCosts", v)} />
           </div>
