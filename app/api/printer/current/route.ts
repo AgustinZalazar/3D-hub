@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/client";
 
 export async function GET() {
-  const job = await prisma.printJob.findFirst({
+  const jobs = await prisma.printJob.findMany({
     where: { status: "running" },
     orderBy: { startedAt: "desc" },
     include: {
@@ -11,5 +11,5 @@ export async function GET() {
       },
     },
   });
-  return NextResponse.json(job);
+  return NextResponse.json(jobs);
 }
