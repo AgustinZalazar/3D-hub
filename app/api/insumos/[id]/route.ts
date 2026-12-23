@@ -9,21 +9,26 @@ export async function PATCH(
   const body = await req.json();
 
   const data: Record<string, unknown> = {};
+  if (body.name !== undefined) data.name = body.name;
+  if (body.unitPrice !== undefined) data.unitPrice = parseFloat(body.unitPrice);
+  if (body.unit !== undefined) data.unit = body.unit;
+  if (body.notes !== undefined) data.notes = body.notes || null;
 
-  if (body.pricePerKg !== undefined) {
-    data.pricePerKg = body.pricePerKg !== null && body.pricePerKg !== ""
-      ? parseFloat(body.pricePerKg)
-      : null;
-  }
-
-  if (body.category !== undefined) {
-    data.category = body.category;
-  }
-
-  const insumo = await prisma.filament.update({
+  const supply = await prisma.supply.update({
     where: { id: parseInt(id) },
     data,
   });
+  return NextResponse.json(supply);
+}
 
-  return NextResponse.json(insumo);
+export async function DELETE(
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id } = await params;
+  await prisma.supply.update({
+    where: { id: parseInt(id) },
+    data: { isActive: false },
+  });
+  return NextResponse.json({ ok: true });
 }

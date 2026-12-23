@@ -2,13 +2,10 @@ import { prisma } from "@/lib/db/client";
 import { InsumosList } from "@/components/insumos/insumos-list";
 
 export default async function InsumosPage() {
-  const insumos = await prisma.filament.findMany({
+  const supplies = await prisma.supply.findMany({
     where: { isActive: true },
-    orderBy: [{ category: "asc" }, { brand: "asc" }],
+    orderBy: { name: "asc" },
   });
-
-  const withPrice = insumos.filter((f) => f.pricePerKg != null).length;
-  const withoutPrice = insumos.length - withPrice;
 
   return (
     <div>
@@ -21,17 +18,12 @@ export default async function InsumosPage() {
             Insumos
           </h1>
           <p style={{ fontSize: "13px", color: "var(--t3)", marginTop: "2px" }}>
-            {insumos.length} insumo{insumos.length !== 1 ? "s" : ""}
-            {withoutPrice > 0 && (
-              <span style={{ color: "var(--warning)", marginLeft: "8px" }}>
-                · {withoutPrice} sin precio
-              </span>
-            )}
+            {supplies.length} insumo{supplies.length !== 1 ? "s" : ""}
           </p>
         </div>
       </div>
 
-      <InsumosList insumos={insumos} />
+      <InsumosList initialSupplies={supplies} />
     </div>
   );
 }
