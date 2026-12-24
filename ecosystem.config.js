@@ -15,6 +15,9 @@ module.exports = {
       script: "node_modules/tsx/dist/cli.mjs",
       args: "workers/printer-mqtt.ts",
       cwd: __dirname,
+      // Printer vars are read from .env / .env.local — no need to hardcode here.
+      // Required:  PRINTER_IP, PRINTER_SERIAL, PRINTER_ACCESS_CODE
+      // Optional (second printer): PRINTER_2_IP, PRINTER_2_SERIAL, PRINTER_2_ACCESS_CODE
       env: { NODE_ENV: "production" },
       restart_delay: 5000,
       max_restarts: 20,

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Clock } from "lucide-react";
 import ImpresoraAbierta from "@/components/impresoras/ImpresoraAbierta";
+import ImpresoraCerrada from "@/components/impresoras/ImpresoraCerrada";
 
 type RunningJob = {
   id: number;
@@ -10,6 +11,7 @@ type RunningJob = {
   startedAt: string;
   progressPct: number | null;
   pausado: boolean;
+  printerSerial: string | null;
   filament: {
     color: string;
     colorHex: string | null;
@@ -43,9 +45,12 @@ function JobCard({ job }: { job: RunningJob }) {
     return () => clearInterval(timer);
   }, [job.startedAt]);
 
+  const EsPCerrada = job.printerSerial?.startsWith("P");
+  const Impresora = EsPCerrada ? ImpresoraCerrada : ImpresoraAbierta;
+
   return (
     <div className="card flex flex-col items-center gap-3 p-4 flex-shrink-0" style={{ minWidth: "220px" }}>
-      <ImpresoraAbierta
+      <Impresora
         progreso={job.progressPct ?? undefined}
         color={job.filament?.colorHex ?? undefined}
         pausado={job.pausado}

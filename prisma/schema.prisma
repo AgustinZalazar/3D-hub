@@ -71,6 +71,7 @@ model PrintJob {
   progressPct      Float?   // 0-100, updated by worker
   pausado          Boolean  @default(false)
   pendingDeduction String?  // JSON: [{colorHex, grams, filamentId, filamentLabel}]
+  printerSerial    String?  // e.g. "A00000001" — identifies which printer
 
   filamentId Int?
   filament   Filament? @relation(fields: [filamentId], references: [id])
