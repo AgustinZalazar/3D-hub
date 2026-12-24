@@ -101,6 +101,18 @@ model PrinterConfig {
   updatedAt DateTime @updatedAt
 }
 
+model Printer {
+  id          Int      @id @default(autoincrement())
+  serial      String   @unique
+  name        String   // "A1 mini", "P2S", etc.
+  status      String   @default("offline") // offline | idle | printing | paused | error
+  gcodeFile   String?  // current file if printing
+  progressPct Float?   // 0-100
+  lastSeenAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
 model ModelTag {
   id        Int      @id @default(autoincrement())
   fileName  String

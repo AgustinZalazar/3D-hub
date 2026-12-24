@@ -65,6 +65,12 @@ function createPrinterHandler(config: PrinterConfig) {
 
   const client = new BambuMqttClient(ip, serial, accessCode);
 
+  // Report printer presence/state to the API
+  async function reportPrinter(update: Partial<{ status: string; gcodeFile: string | null; progressPct: number | null }>) {
+    api("PUT", "/api/worker/printer", { serial: config.serial, name: config.label, ...update })
+      .catch((e: Error) => console.error(`${prefix}[API] printer report:`, e.message));
+  }
+
   let currentJob: { id: number; fileName: string; startedAt: Date } | null = null;
   let lastState:  PrinterStatus["gcodeState"] | null = null;
   let printerState: Partial<PrinterStatus> = {};
@@ -122,6 +128,7 @@ function createPrinterHandler(config: PrinterConfig) {
       printerState = { ...status };
       if (!printerState.gcodeFile && prevGcodeFile) printerState.gcodeFile = prevGcodeFile;
       filamentUsedAtStart = printerState.filamentUsedMm ?? null;
+      reportPrinter({ status: "printing", gcodeFile: printerState.gcodeFile ?? null, progressPct: status.mcPercent ?? null });
 
       // Check if a job is already running on the VPS for this printer (worker restart recovery)
       try {
@@ -211,6 +218,22 @@ function createPrinterHandler(config: PrinterConfig) {
       filamentUsedAtStart = null;
       ftpFilamentUsage = null;
       ftpFileName = null;
+      reportPrinter({ status: "idle", gcodeFile: null, progressPct: null });
+    }
+
+    // Paused
+    if (state === "PAUSE" && lastState !== "PAUSE") {
+      reportPrinter({ status: "paused" });
+    }
+
+    // Resumed from pause
+    if (state === "RUNNING" && lastState === "PAUSE") {
+      reportPrinter({ status: "printing", gcodeFile: printerState.gcodeFile ?? null, progressPct: status.mcPercent ?? null });
+    }
+
+    // Progress update during ongoing print
+    if (state === "RUNNING" && lastState === "RUNNING" && status.mcPercent !== undefined) {
+      reportPrinter({ progressPct: status.mcPercent });
     }
 
     // HMS errors
@@ -227,6 +250,7 @@ function createPrinterHandler(config: PrinterConfig) {
 
   client.connect();
   console.log(`${prefix}[Worker] Connected — reporting to`, WORKER_API_URL);
+  reportPrinter({ status: "idle" });
 
   return {
     disconnect: () => client.disconnect(),

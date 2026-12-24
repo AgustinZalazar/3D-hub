@@ -1,0 +1,12 @@
+CREATE TABLE "Printer" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "serial" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'offline',
+    "gcodeFile" TEXT,
+    "progressPct" REAL,
+    "lastSeenAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX "Printer_serial_key" ON "Printer"("serial");
