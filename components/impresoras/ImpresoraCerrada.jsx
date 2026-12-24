@@ -13,7 +13,7 @@ export default function ImpresoraCerrada({
 }) {
   useEffect(() => {
     // Se carga solo en el navegador: usa WebGL y no existe en el servidor.
-    import('/impresoras/impresora-cerrada.js').catch(console.error);
+    import(/* webpackIgnore: true */ '/impresoras/impresora-cerrada.js').catch(console.error);
   }, []);
 
   return (

@@ -13,7 +13,7 @@ export default function ImpresoraAbierta({
 }) {
   useEffect(() => {
     // Se carga solo en el navegador: usa WebGL y no existe en el servidor.
-    import('/impresoras/impresora-abierta.js').catch(console.error);
+    import(/* webpackIgnore: true */ '/impresoras/impresora-abierta.js').catch(console.error);
   }, []);
 
   return (
