@@ -135,7 +135,7 @@ export function readCache(folder: string, fileName: string, filePath: string): S
 }
 
 export function writeCache(folder: string, fileName: string, data: SliceCacheData): void {
-  const cacheDir = path.join(folder, ".3dhub-cache");
-  if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
-  fs.writeFileSync(path.join(cacheDir, `${fileName}.json`), JSON.stringify(data), "utf8");
+  const cachePath = path.join(folder, ".3dhub-cache", `${fileName}.json`);
+  fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+  fs.writeFileSync(cachePath, JSON.stringify(data), "utf8");
 }
