@@ -25,6 +25,63 @@ export interface ModelMetadata {
   dataSource: "gcode" | "geometry" | "none" | "slice_info";
 }
 
+export interface FolderContents {
+  folders: string[]; // subdirectory names (not paths)
+  models: ModelMetadata[];
+}
+
+export function readFolderContents(rootFolder: string, subfolder?: string): FolderContents {
+  const targetFolder = subfolder
+    ? path.join(rootFolder, subfolder)
+    : rootFolder;
+
+  // Security: ensure targetFolder is inside rootFolder (prevent path traversal)
+  const resolved = path.resolve(targetFolder);
+  const resolvedRoot = path.resolve(rootFolder);
+  if (!resolved.startsWith(resolvedRoot)) {
+    return { folders: [], models: [] };
+  }
+
+  try {
+    const entries = fs.readdirSync(resolved, { withFileTypes: true });
+
+    const folders = entries
+      .filter((e) => e.isDirectory() && !e.name.startsWith("."))
+      .map((e) => e.name)
+      .sort((a, b) => a.localeCompare(b));
+
+    const modelFiles = entries
+      .filter((e) => e.isFile() && e.name.toLowerCase().endsWith(".3mf"))
+      .map((e) => {
+        const full = path.join(resolved, e.name);
+        const stat = fs.statSync(full);
+        return { fileName: e.name, filePath: full, sizeBytes: stat.size, modifiedAt: stat.mtime };
+      })
+      .sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
+
+    const models = modelFiles.map((f) => {
+      try {
+        return extractMetadata(f);
+      } catch {
+        return {
+          ...f,
+          thumbnailEntry: null,
+          filaments: [],
+          totalGrams: 0,
+          estimatedSeconds: null,
+          layerHeight: null,
+          plates: [],
+          dataSource: "none" as const,
+        };
+      }
+    });
+
+    return { folders, models };
+  } catch {
+    return { folders: [], models: [] };
+  }
+}
+
 export function readAllModels(folder: string): ModelMetadata[] {
   try {
     const files = fs

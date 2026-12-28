@@ -2,7 +2,8 @@
 
 import { useState, useMemo, useEffect, useRef } from "react";
 import Image from "next/image";
-import { Search, FolderOpen, ExternalLink, Tag, X, Plus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Search, FolderOpen, ExternalLink, Tag, X, Plus, Folder } from "lucide-react";
 import type { ModelMetadata } from "@/lib/gcode/reader";
 
 function formatTime(secs: number) {
@@ -153,7 +154,16 @@ function TagManager({ fileName, allTags }: { fileName: string; allTags: string[]
 
 // ── Main grid ────────────────────────────────────────────────────────────────
 
-export function ModelGrid({ models }: { models: ModelMetadata[] }) {
+export function ModelGrid({
+  models,
+  folders = [],
+  currentSubfolder,
+}: {
+  models: ModelMetadata[];
+  folders?: string[];
+  currentSubfolder?: string;
+}) {
+  const router = useRouter();
   const [search, setSearch] = useState("");
   const [material, setMaterial] = useState("all");
   const [activeTag, setActiveTag] = useState("all");
@@ -270,8 +280,38 @@ export function ModelGrid({ models }: { models: ModelMetadata[] }) {
         )}
       </div>
 
+      {/* Folders */}
+      {folders.length > 0 && (
+        <div className="grid gap-3 mb-6" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))" }}>
+          {folders.map((folderName) => {
+            const targetSubfolder = currentSubfolder
+              ? `${currentSubfolder}/${folderName}`
+              : folderName;
+            return (
+              <button
+                key={folderName}
+                onClick={() => router.push(`/models?subfolder=${encodeURIComponent(targetSubfolder)}`)}
+                className="card flex items-center gap-3 px-4 py-3 text-left transition-colors"
+                style={{ cursor: "pointer", border: "1px solid var(--border)", background: "var(--card-bg)" }}
+                onMouseEnter={(e) => (e.currentTarget.style.borderColor = "var(--accent-border)")}
+                onMouseLeave={(e) => (e.currentTarget.style.borderColor = "var(--border)")}
+              >
+                <Folder size={18} strokeWidth={1.5} style={{ color: "var(--accent-text)", flexShrink: 0 }} />
+                <span
+                  className="font-medium truncate"
+                  style={{ fontSize: "13px", color: "var(--t1)" }}
+                  title={folderName}
+                >
+                  {folderName}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Empty state */}
-      {filtered.length === 0 && (
+      {filtered.length === 0 && folders.length === 0 && (
         <div className="card flex flex-col items-center justify-center py-16 text-center">
           <FolderOpen size={32} strokeWidth={1.2} style={{ color: "var(--border)", marginBottom: "12px" }} />
           <p style={{ fontWeight: 500, color: "var(--t2)" }}>Sin resultados</p>
