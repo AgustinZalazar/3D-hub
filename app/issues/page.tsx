@@ -16,12 +16,17 @@ export default async function IssuesPage() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-xl font-semibold">Issues</h1>
-        <div className="flex gap-3 text-xs text-[var(--muted)]">
-          <span><span className="text-red-400 font-medium">{open}</span> abiertos</span>
-          <span><span className="text-amber-400 font-medium">{tracking}</span> en seguimiento</span>
-          <span><span className="text-[var(--muted)] font-medium">{resolved}</span> resueltos</span>
+      <div className="flex items-start justify-between mb-6">
+        <h1
+          className="font-semibold tracking-tight"
+          style={{ fontSize: "24px", letterSpacing: "-0.02em", color: "var(--t1)" }}
+        >
+          Issues
+        </h1>
+        <div className="flex gap-4" style={{ fontSize: "12px", color: "var(--t3)", paddingTop: "5px" }}>
+          <span><span style={{ color: "var(--danger)", fontWeight: 600 }}>{open}</span> abiertos</span>
+          <span><span style={{ color: "var(--warning)", fontWeight: 600 }}>{tracking}</span> en seguimiento</span>
+          <span><span style={{ color: "var(--t2)", fontWeight: 600 }}>{resolved}</span> resueltos</span>
         </div>
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
