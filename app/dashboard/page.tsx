@@ -53,72 +53,79 @@ export default async function DashboardPage() {
       <PrintStatusCard />
 
       {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          icon={Clock}
-          label="Horas de impresión"
-          value={stats.totalHours}
-          suffix="h"
-          sub="tiempo total acumulado"
-        />
-        <StatCard
-          icon={Printer}
-          label="Prints completados"
-          value={stats.completedJobs}
-          sub={stats.successRate !== null ? `${stats.successRate}% de éxito` : "sin registros aún"}
-        />
-        <StatCard
-          icon={Package}
-          label="Filamentos"
-          value={stats.filaments.length}
-          sub={
-            stats.lowFilaments.length > 0
-              ? `${stats.lowFilaments.length} con stock bajo`
-              : "todo en orden"
-          }
-          warn={stats.lowFilaments.length > 0}
-        />
-        <StatCard
-          icon={AlertTriangle}
-          label="Issues abiertos"
-          value={stats.openIssues}
-          sub={stats.openIssues === 0 ? "sin problemas activos" : "requieren atención"}
-          warn={stats.openIssues > 0}
-        />
-      </div>
+      <section className="space-y-3">
+        <p style={{ fontSize: "11px", fontWeight: 600, letterSpacing: "0.07em", textTransform: "uppercase", color: "var(--t3)" }}>
+          Rendimiento
+        </p>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <StatCard
+            icon={Clock}
+            label="Horas de impresión"
+            value={stats.totalHours}
+            suffix="h"
+            sub="tiempo total acumulado"
+          />
+          <StatCard
+            icon={Printer}
+            label="Prints completados"
+            value={stats.completedJobs}
+            sub={stats.successRate !== null ? `${stats.successRate}% de éxito` : "sin registros aún"}
+          />
+          <StatCard
+            icon={Package}
+            label="Filamentos"
+            value={stats.filaments.length}
+            sub={
+              stats.lowFilaments.length > 0
+                ? `${stats.lowFilaments.length} con stock bajo`
+                : "todo en orden"
+            }
+            warn={stats.lowFilaments.length > 0}
+          />
+          <StatCard
+            icon={AlertTriangle}
+            label="Issues abiertos"
+            value={stats.openIssues}
+            sub={stats.openIssues === 0 ? "sin problemas activos" : "requieren atención"}
+            warn={stats.openIssues > 0}
+          />
+        </div>
+      </section>
 
       {/* Clientes & Pedidos */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
-        <StatCard
-          icon={Users}
-          label="Clientes"
-          value={stats.totalClients}
-          sub={stats.totalClients === 0 ? "ninguno registrado aún" : "registrados"}
-        />
-        <StatCard
-          icon={ShoppingBag}
-          label="Pedidos en curso"
-          value={stats.salesActive}
-          sub={stats.salesActive === 0 ? "nada pendiente" : "activos ahora"}
-          warn={stats.salesActive > 0}
-          warnColor="accent"
-        />
-        <StatCard
-          icon={ShoppingBag}
-          label="Pedidos entregados"
-          value={stats.salesDelivered}
-          sub="completados en total"
-        />
-      </div>
+      <section className="space-y-3">
+        <p style={{ fontSize: "11px", fontWeight: 600, letterSpacing: "0.07em", textTransform: "uppercase", color: "var(--t3)" }}>
+          Clientes y pedidos
+        </p>
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+          <StatCard
+            icon={Users}
+            label="Clientes"
+            value={stats.totalClients}
+            sub={stats.totalClients === 0 ? "ninguno registrado aún" : "registrados"}
+          />
+          <StatCard
+            icon={ShoppingBag}
+            label="Pedidos en curso"
+            value={stats.salesActive}
+            sub={stats.salesActive === 0 ? "nada pendiente" : "activos ahora"}
+            warn={stats.salesActive > 0}
+            warnColor="accent"
+          />
+          <StatCard
+            icon={ShoppingBag}
+            label="Pedidos entregados"
+            value={stats.salesDelivered}
+            sub="completados en total"
+          />
+        </div>
+      </section>
 
       {/* Low stock alerts */}
       {stats.lowFilaments.length > 0 && (
-        <section>
-          <p
-            className="font-medium mb-3"
-            style={{ fontSize: "13px", color: "var(--t2)" }}
-          >
-            Filamentos con stock bajo
+        <section className="space-y-3">
+          <p style={{ fontSize: "11px", fontWeight: 600, letterSpacing: "0.07em", textTransform: "uppercase", color: "var(--t3)" }}>
+            Stock bajo
           </p>
           <div className="space-y-2">
             {stats.lowFilaments.map((f) => {
@@ -223,7 +230,7 @@ function StatCard({
         <p style={{ fontSize: "12px", fontWeight: 500, color: "var(--t3)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
           {label}
         </p>
-        <Icon size={14} strokeWidth={1.8} style={{ color: iconColor }} />
+        <Icon size={16} strokeWidth={1.8} style={{ color: iconColor }} />
       </div>
       <p
         className="num-tabular"

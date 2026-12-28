@@ -11,13 +11,18 @@ export default async function FilamentsPage() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
-        <h1
-          className="font-semibold tracking-tight"
-          style={{ fontSize: "24px", letterSpacing: "-0.02em", color: "var(--t1)" }}
-        >
-          Filamentos
-        </h1>
+      <div className="flex items-start justify-between mb-6">
+        <div>
+          <h1
+            className="font-semibold tracking-tight"
+            style={{ fontSize: "24px", letterSpacing: "-0.02em", color: "var(--t1)" }}
+          >
+            Filamentos
+          </h1>
+          <p style={{ fontSize: "13px", color: "var(--t3)", marginTop: "2px" }}>
+            {filaments.length} {filaments.length === 1 ? "spool activo" : "spools activos"}
+          </p>
+        </div>
         <FilamentAddModal />
       </div>
 

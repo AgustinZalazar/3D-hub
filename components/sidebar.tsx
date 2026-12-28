@@ -61,10 +61,11 @@ export function Sidebar() {
             <Link
               key={href}
               href={href}
-              className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors"
+              className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors"
               style={{
                 color: active ? "var(--accent-text)" : "var(--t2)",
                 background: active ? "var(--accent-bg)" : loading ? "var(--page-bg)" : "transparent",
+                fontWeight: active ? 600 : 500,
                 opacity: loading ? 0.75 : 1,
               }}
               onClick={() => {
