@@ -11,9 +11,11 @@ export async function GET(req: NextRequest) {
     return new NextResponse(null, { status: 400 });
   }
 
-  // Safety: only allow filenames (no path traversal)
-  const safe = path.basename(fileName);
-  const filePath = path.join(folder, safe);
+  // Safety: reject path traversal, allow relative subpaths
+  if (fileName.includes("..")) {
+    return new NextResponse(null, { status: 400 });
+  }
+  const filePath = path.join(folder, fileName);
 
   try {
     const zip = new AdmZip(filePath);

@@ -8,8 +8,8 @@ export async function POST(req: NextRequest) {
 
   if (!fileName || !folder) return NextResponse.json({ ok: false });
 
-  const safe     = path.basename(fileName); // prevent path traversal
-  const filePath = path.join(folder, safe);
+  if (fileName.includes("..")) return NextResponse.json({ ok: false });
+  const filePath = path.join(folder, fileName);
 
   // Windows: open with default associated app (Bambu Studio for .3mf)
   exec(`start "" "${filePath}"`);

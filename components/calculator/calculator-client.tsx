@@ -3,7 +3,7 @@
 import { useState, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { Plus, X, ChevronDown, ChevronUp, Save, Settings2, Copy, Check, Package, Search, List } from "lucide-react";
+import { Plus, X, ChevronDown, ChevronUp, Save, Settings2, Copy, Check, Package, Search, List, Folder } from "lucide-react";
 import Link from "next/link";
 import type { Filament, PrinterProfile, Supply } from "@prisma/client";
 import {
@@ -74,6 +74,12 @@ export function CalculatorClient({ filaments, printerProfiles, supplies, models,
   const [geometryCache, setGeometryCache] = useState<Record<string, { totalGrams: number; estimatedSeconds: number | null; filaments: Model["filaments"]; plates?: PlateInfo[]; dataSource: Model["dataSource"] }>>({});
   const [loadingSlice, setLoadingSlice] = useState<string | null>(null);
 
+  const [modalFolder, setModalFolder] = useState("");
+  const [browseModels, setBrowseModels] = useState<Model[]>([]);
+  const [browseFolders, setBrowseFolders] = useState<string[]>([]);
+  const [browseLoading, setBrowseLoading] = useState(false);
+  const [browseModelMap, setBrowseModelMap] = useState<Record<string, Model>>({});
+
   // Profiles managed locally so saving a profile doesn't reset the calculator form
   const [profiles, setProfiles] = useState<PrinterProfile[]>(printerProfiles);
   const [showSaveProfile, setShowSaveProfile] = useState(false);
@@ -96,6 +102,29 @@ export function CalculatorClient({ filaments, printerProfiles, supplies, models,
   const set = useCallback(<K extends keyof CalculatorState>(key: K, value: CalculatorState[K]) => {
     setState((prev) => ({ ...prev, [key]: value }));
   }, []);
+
+  async function browseFolder(subfolder: string) {
+    setBrowseLoading(true);
+    setModalFolder(subfolder);
+    try {
+      const url = `/api/models/browse${subfolder ? `?subfolder=${encodeURIComponent(subfolder)}` : ""}`;
+      const data = await fetch(url).then((r) => r.json());
+      setBrowseFolders(data.folders ?? []);
+      const loaded: Model[] = data.models ?? [];
+      setBrowseModels(loaded);
+      setBrowseModelMap((prev) => {
+        const next = { ...prev };
+        for (const m of loaded) next[m.fileName] = m;
+        return next;
+      });
+    } catch { /* ignore */ }
+    finally { setBrowseLoading(false); }
+  }
+
+  function openModelModal() {
+    setShowModelModal(true);
+    browseFolder("");
+  }
 
   function loadPrinterProfile(profileId: string) {
     const p = profiles.find((p) => p.id === parseInt(profileId));
@@ -134,8 +163,13 @@ export function CalculatorClient({ filaments, printerProfiles, supplies, models,
   }
 
   function recalcFromSelected(nextSelected: string[], cache: typeof geometryCache) {
-    // Merge prop data with fetched geometry cache
-    const resolved = models.map((m) => cache[m.fileName] ? { ...m, ...cache[m.fileName] } : m);
+    // Merge prop models with any browse-loaded subfolder models
+    const propFileNames = new Set(models.map((m) => m.fileName));
+    const extraModels = nextSelected
+      .filter((fn) => !propFileNames.has(fn) && browseModelMap[fn])
+      .map((fn) => browseModelMap[fn]);
+    const allModelsBase = [...models, ...extraModels];
+    const resolved = allModelsBase.map((m) => cache[m.fileName] ? { ...m, ...cache[m.fileName] } : m);
     const allModels = resolved.filter((m) => nextSelected.includes(m.fileName));
     const totalSeconds = allModels.reduce((s, m) => s + (m.estimatedSeconds ?? 0), 0);
     const hours = Math.floor(totalSeconds / 3600);
@@ -416,12 +450,6 @@ export function CalculatorClient({ filaments, printerProfiles, supplies, models,
     }
   }
 
-  const filteredModels = useMemo(() => {
-    const q = modelSearch.trim().toLowerCase();
-    if (!q) return models;
-    return models.filter((m) => m.fileName.replace(/\.3mf$/i, "").toLowerCase().includes(q));
-  }, [models, modelSearch]);
-
   const filteredSupplies = useMemo(() => {
     const q = supplySearch.trim().toLowerCase();
     if (!q) return supplies;
@@ -525,91 +553,141 @@ export function CalculatorClient({ filaments, printerProfiles, supplies, models,
 
           {/* Grid */}
           <div style={{ overflowY: "auto", padding: "16px", flex: 1 }}>
-            {filteredModels.length === 0 ? (
-              <p style={{ fontSize: "13px", color: "var(--t3)", textAlign: "center", padding: "32px 0" }}>Sin resultados</p>
-            ) : (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: "10px" }}>
-                {filteredModels.map((m) => {
-                  const sel = selectedModels.includes(m.fileName);
-                  const isLoading = loadingSlice === m.fileName;
-                  const isSlicing = isLoading;
-                  const resolved = geometryCache[m.fileName] ? { ...m, ...geometryCache[m.fileName] } : m;
-                  const resolvedSource = resolved.dataSource;
-                  const thumbUrl = m.thumbnailEntry
-                    ? `/api/models/thumbnail?file=${encodeURIComponent(m.fileName)}&entry=${encodeURIComponent(m.thumbnailEntry)}`
-                    : null;
-                  return (
-                    <button
-                      key={m.fileName}
-                      type="button"
-                      onClick={() => toggleModel(m.fileName)}
-                      disabled={isLoading}
-                      style={{
-                        position: "relative",
-                        display: "flex",
-                        flexDirection: "column",
-                        textAlign: "left",
-                        border: `2px solid ${sel ? "var(--accent)" : "var(--border)"}`,
-                        borderRadius: "10px",
-                        background: sel ? "var(--accent-bg)" : "var(--card-bg)",
-                        cursor: isLoading ? "wait" : "pointer",
-                        overflow: "hidden",
-                        padding: 0,
-                        transition: "border-color 0.1s",
-                      }}
-                    >
-                      {/* Thumbnail */}
-                      <div style={{ width: "100%", aspectRatio: "4/3", background: "var(--page-bg)", position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                        {thumbUrl ? (
-                          <Image src={thumbUrl} alt="" fill className="object-contain p-2" unoptimized />
-                        ) : (
-                          <Package size={28} strokeWidth={1.2} style={{ color: "var(--border)" }} />
-                        )}
-                        {sel && (
-                          <span style={{ position: "absolute", top: "6px", right: "6px", width: "18px", height: "18px", borderRadius: "50%", background: "var(--accent)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                            <Check size={11} strokeWidth={3} style={{ color: "white" }} />
-                          </span>
-                        )}
-                        {isLoading && (
-                          <span style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.3)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "11px", color: "white" }}>
-                            {isSlicing ? "sliceando..." : "calculando..."}
-                          </span>
-                        )}
-                      </div>
-                      {/* Info */}
-                      <div style={{ padding: "8px 10px" }}>
-                        <p style={{ fontSize: "11px", fontWeight: 600, color: "var(--t1)", lineHeight: "1.3", marginBottom: "4px", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-                          {m.fileName.replace(/\.3mf$/i, "").replace(/[_-]/g, " ")}
-                        </p>
-                        <div style={{ display: "flex", alignItems: "center", gap: "4px", flexWrap: "wrap" }}>
-                          {resolved.filaments.slice(0, 4).map((f, fi) => (
-                            <span key={fi} style={{ display: "inline-block", width: "8px", height: "8px", borderRadius: "50%", background: f.colorHex, border: "1px solid var(--border)", flexShrink: 0 }} />
-                          ))}
-                          {resolved.totalGrams > 0 && (
-                            <span style={{ fontSize: "10px", color: "var(--t3)", marginLeft: "2px" }}>
-                              {resolved.totalGrams.toFixed(0)}g{resolvedSource === "geometry" ? " est." : ""}
-                            </span>
-                          )}
-                          {resolvedSource === "slice_info" && resolved.plates && resolved.plates.length > 1 && (
-                            <span style={{ fontSize: "10px", color: "var(--accent)", marginLeft: "2px" }}>{resolved.plates.length}p</span>
-                          )}
-                          {resolved.totalGrams === 0 && !isLoading && resolvedSource !== "slice_info" && (
-                            <span
-                              role="button"
-                              tabIndex={0}
-                              onClick={(e) => { e.stopPropagation(); sliceModel(m.fileName); }}
-                              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); sliceModel(m.fileName); } }}
-                              style={{ fontSize: "9px", color: "var(--accent)", fontWeight: 600, background: "var(--accent-bg)", border: "1px solid var(--accent-border)", borderRadius: "4px", padding: "1px 5px", cursor: "pointer" }}
-                            >
-                              Slicear
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
+            {/* Breadcrumb */}
+            {modalFolder && (
+              <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "10px" }}>
+                <button
+                  onClick={() => {
+                    const parts = modalFolder.split("/");
+                    parts.pop();
+                    browseFolder(parts.join("/"));
+                  }}
+                  style={{ fontSize: "12px", color: "var(--t3)", background: "none", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: "4px", padding: "4px 0" }}
+                >
+                  ← {modalFolder.split("/").slice(0, -1).join("/") || "Inicio"}
+                </button>
+                <span style={{ fontSize: "12px", color: "var(--t3)" }}>/</span>
+                <span style={{ fontSize: "12px", color: "var(--t2)", fontWeight: 500 }}>{modalFolder.split("/").pop()}</span>
               </div>
+            )}
+
+            {browseLoading ? (
+              <p style={{ fontSize: "13px", color: "var(--t3)", textAlign: "center", padding: "32px 0" }}>Cargando...</p>
+            ) : (
+              <>
+                {/* Folder cards */}
+                {browseFolders.length > 0 && (
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: "10px", marginBottom: browseFolders.length > 0 ? "10px" : 0 }}>
+                    {browseFolders.map((f) => {
+                      const target = modalFolder ? `${modalFolder}/${f}` : f;
+                      return (
+                        <div
+                          key={f}
+                          onClick={() => browseFolder(target)}
+                          className="card flex items-center gap-2 px-3 py-2"
+                          style={{ cursor: "pointer", borderColor: "var(--border)" }}
+                        >
+                          <Folder size={14} style={{ color: "var(--accent-text)", flexShrink: 0 }} />
+                          <span style={{ fontSize: "12px", color: "var(--t1)", fontWeight: 500 }}>{f}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Model cards */}
+                {(() => {
+                  const q = modelSearch.trim().toLowerCase();
+                  const filteredBrowseModels = browseModels.filter((m) =>
+                    !q || m.fileName.toLowerCase().includes(q)
+                  );
+                  if (filteredBrowseModels.length === 0 && browseFolders.length === 0) {
+                    return <p style={{ fontSize: "13px", color: "var(--t3)", textAlign: "center", padding: "32px 0" }}>Sin resultados</p>;
+                  }
+                  if (filteredBrowseModels.length === 0) return null;
+                  return (
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: "10px" }}>
+                      {filteredBrowseModels.map((m) => {
+                        const sel = selectedModels.includes(m.fileName);
+                        const isLoading = loadingSlice === m.fileName;
+                        const resolved = geometryCache[m.fileName] ? { ...m, ...geometryCache[m.fileName] } : m;
+                        const resolvedSource = resolved.dataSource;
+                        const thumbUrl = m.thumbnailEntry
+                          ? `/api/models/thumbnail?file=${encodeURIComponent(m.fileName)}&entry=${encodeURIComponent(m.thumbnailEntry)}`
+                          : null;
+                        return (
+                          <button
+                            key={m.fileName}
+                            type="button"
+                            onClick={() => toggleModel(m.fileName)}
+                            disabled={isLoading}
+                            style={{
+                              position: "relative",
+                              display: "flex",
+                              flexDirection: "column",
+                              textAlign: "left",
+                              border: `2px solid ${sel ? "var(--accent)" : "var(--border)"}`,
+                              borderRadius: "10px",
+                              background: sel ? "var(--accent-bg)" : "var(--card-bg)",
+                              cursor: isLoading ? "wait" : "pointer",
+                              overflow: "hidden",
+                              padding: 0,
+                              transition: "border-color 0.1s",
+                            }}
+                          >
+                            <div style={{ width: "100%", aspectRatio: "4/3", background: "var(--page-bg)", position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                              {thumbUrl ? (
+                                <Image src={thumbUrl} alt="" fill className="object-contain p-2" unoptimized />
+                              ) : (
+                                <Package size={28} strokeWidth={1.2} style={{ color: "var(--border)" }} />
+                              )}
+                              {sel && (
+                                <span style={{ position: "absolute", top: "6px", right: "6px", width: "18px", height: "18px", borderRadius: "50%", background: "var(--accent)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                                  <Check size={11} strokeWidth={3} style={{ color: "white" }} />
+                                </span>
+                              )}
+                              {isLoading && (
+                                <span style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.3)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "11px", color: "white" }}>
+                                  calculando...
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ padding: "8px 10px" }}>
+                              <p style={{ fontSize: "11px", fontWeight: 600, color: "var(--t1)", lineHeight: "1.3", marginBottom: "4px", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                                {(m.fileName.split("/").pop() ?? m.fileName).replace(/\.3mf$/i, "").replace(/[_-]/g, " ")}
+                              </p>
+                              <div style={{ display: "flex", alignItems: "center", gap: "4px", flexWrap: "wrap" }}>
+                                {resolved.filaments.slice(0, 4).map((f, fi) => (
+                                  <span key={fi} style={{ display: "inline-block", width: "8px", height: "8px", borderRadius: "50%", background: f.colorHex, border: "1px solid var(--border)", flexShrink: 0 }} />
+                                ))}
+                                {resolved.totalGrams > 0 && (
+                                  <span style={{ fontSize: "10px", color: "var(--t3)", marginLeft: "2px" }}>
+                                    {resolved.totalGrams.toFixed(0)}g{resolvedSource === "geometry" ? " est." : ""}
+                                  </span>
+                                )}
+                                {resolvedSource === "slice_info" && resolved.plates && resolved.plates.length > 1 && (
+                                  <span style={{ fontSize: "10px", color: "var(--accent)", marginLeft: "2px" }}>{resolved.plates.length}p</span>
+                                )}
+                                {resolved.totalGrams === 0 && !isLoading && resolvedSource !== "slice_info" && (
+                                  <span
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={(e) => { e.stopPropagation(); sliceModel(m.fileName); }}
+                                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); sliceModel(m.fileName); } }}
+                                    style={{ fontSize: "9px", color: "var(--accent)", fontWeight: 600, background: "var(--accent-bg)", border: "1px solid var(--accent-border)", borderRadius: "4px", padding: "1px 5px", cursor: "pointer" }}
+                                  >
+                                    Slicear
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </>
             )}
           </div>
 
@@ -638,7 +716,7 @@ export function CalculatorClient({ filaments, printerProfiles, supplies, models,
             {models.length > 0 && (
               <button
                 type="button"
-                onClick={() => setShowModelModal(true)}
+                onClick={() => openModelModal()}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
                 style={{ background: "var(--accent-bg)", color: "var(--accent-text)", border: "1px solid var(--accent-border)", cursor: "pointer" }}
               >
@@ -652,7 +730,7 @@ export function CalculatorClient({ filaments, printerProfiles, supplies, models,
           ) : selectedModels.length === 0 ? (
             <button
               type="button"
-              onClick={() => setShowModelModal(true)}
+              onClick={() => openModelModal()}
               className="w-full flex items-center justify-center gap-2 py-6 rounded-lg transition-colors"
               style={{ border: "1.5px dashed var(--border)", background: "transparent", cursor: "pointer", color: "var(--t3)", fontSize: "13px" }}
               onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.borderColor = "var(--accent-border)"; }}
@@ -664,7 +742,7 @@ export function CalculatorClient({ filaments, printerProfiles, supplies, models,
           ) : (
             <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
               {selectedModels.map((fileName) => {
-                const m = models.find((x) => x.fileName === fileName);
+                const m = models.find((x) => x.fileName === fileName) ?? browseModelMap[fileName];
                 const resolved = m && geometryCache[fileName] ? { ...m, ...geometryCache[fileName] } : m;
                 const thumbUrl = m?.thumbnailEntry
                   ? `/api/models/thumbnail?file=${encodeURIComponent(fileName)}&entry=${encodeURIComponent(m.thumbnailEntry)}`
@@ -682,7 +760,7 @@ export function CalculatorClient({ filaments, printerProfiles, supplies, models,
                     )}
                     <div style={{ flex: 1, minWidth: 0, padding: thumbUrl ? "6px 0" : "6px 10px" }}>
                       <p style={{ fontSize: "11px", fontWeight: 600, color: "var(--accent-text)", lineHeight: 1.2 }} className="truncate">
-                        {fileName.replace(/\.3mf$/i, "").replace(/[_-]/g, " ")}
+                        {(fileName.split("/").pop() ?? fileName).replace(/\.3mf$/i, "").replace(/[_-]/g, " ")}
                       </p>
                       {resolved && resolved.totalGrams > 0 && (
                         <p style={{ fontSize: "10px", color: "var(--t3)", marginTop: "2px" }}>
@@ -703,7 +781,7 @@ export function CalculatorClient({ filaments, printerProfiles, supplies, models,
               })}
               <button
                 type="button"
-                onClick={() => setShowModelModal(true)}
+                onClick={() => openModelModal()}
                 className="flex items-center gap-1 rounded-lg px-3"
                 style={{ border: "1.5px dashed var(--border)", background: "transparent", cursor: "pointer", color: "var(--t3)", fontSize: "12px", height: "40px" }}
               >
