@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import { LayoutDashboard, Package, AlertTriangle, Layers, Box, Calculator, ShoppingBag, BookOpen, Users, TrendingUp, Boxes } from "lucide-react";
 
 const nav = [
@@ -19,6 +20,11 @@ const nav = [
 
 export function Sidebar() {
   const pathname = usePathname();
+  const [pending, setPending] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPending(null);
+  }, [pathname]);
 
   return (
     <aside
@@ -50,6 +56,7 @@ export function Sidebar() {
       <nav className="flex-1 px-3 py-3 space-y-0.5">
         {nav.map(({ href, label, icon: Icon }) => {
           const active = pathname.startsWith(href);
+          const loading = pending === href && !active;
           return (
             <Link
               key={href}
@@ -57,22 +64,32 @@ export function Sidebar() {
               className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors"
               style={{
                 color: active ? "var(--accent-text)" : "var(--t2)",
-                background: active ? "var(--accent-bg)" : "transparent",
+                background: active ? "var(--accent-bg)" : loading ? "var(--page-bg)" : "transparent",
                 fontWeight: active ? 600 : 500,
+                opacity: loading ? 0.75 : 1,
+              }}
+              onClick={() => {
+                if (!active) setPending(href);
               }}
               onMouseEnter={(e) => {
-                if (!active) (e.currentTarget as HTMLElement).style.background = "var(--page-bg)";
+                if (!active && !loading) (e.currentTarget as HTMLElement).style.background = "var(--page-bg)";
               }}
               onMouseLeave={(e) => {
-                if (!active) (e.currentTarget as HTMLElement).style.background = "transparent";
+                if (!active && !loading) (e.currentTarget as HTMLElement).style.background = "transparent";
               }}
             >
               <Icon
                 size={15}
-                strokeWidth={active ? 2.2 : 1.8}
-                style={{ color: active ? "var(--accent)" : "var(--t3)" }}
+                strokeWidth={active || loading ? 2.2 : 1.8}
+                style={{ color: active ? "var(--accent)" : loading ? "var(--t2)" : "var(--t3)" }}
               />
               {label}
+              {loading && (
+                <span
+                  className="ml-auto w-3 h-3 rounded-full border-2 animate-spin"
+                  style={{ borderColor: "var(--border)", borderTopColor: "var(--accent)" }}
+                />
+              )}
             </Link>
           );
         })}
