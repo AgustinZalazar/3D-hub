@@ -2,7 +2,7 @@
 
 :root {
   /* Surfaces */
-  --page-bg:       oklch(0.975 0.004 265);
+  --page-bg:       oklch(0.952 0.006 265);
   --card-bg:       oklch(1.000 0.000   0);
   --card-hover:    oklch(0.992 0.003 265);
 
@@ -62,7 +62,7 @@ body {
   background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-md);
 }
 
 .field-input {
@@ -103,6 +103,26 @@ body {
 .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .num-tabular { font-variant-numeric: tabular-nums; }
+
+/* Dashboard responsive */
+@media (max-width: 1150px) {
+  .dash-two-col {
+    grid-template-columns: 1fr !important;
+  }
+}
+@media (max-width: 820px) {
+  .dash-rendimiento {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+}
+@media (max-width: 560px) {
+  .dash-printers {
+    grid-template-columns: 1fr !important;
+  }
+  .printer-card-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
 
 @keyframes backdrop-in {
   from { opacity: 0; }

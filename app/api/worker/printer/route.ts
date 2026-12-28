@@ -7,12 +7,13 @@ export async function PUT(req: NextRequest) {
   if (!validateWorkerAuth(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await req.json();
-  const { serial, name, status, gcodeFile, progressPct } = body as {
+  const { serial, name, status, gcodeFile, progressPct, mcRemainingTime } = body as {
     serial: string;
     name: string;
     status?: string;
     gcodeFile?: string | null;
     progressPct?: number | null;
+    mcRemainingTime?: number | null;
   };
 
   if (!serial || !name) {
@@ -27,6 +28,7 @@ export async function PUT(req: NextRequest) {
   if (status !== undefined) data.status = status;
   if (gcodeFile !== undefined) data.gcodeFile = gcodeFile;
   if (progressPct !== undefined) data.progressPct = progressPct;
+  if (mcRemainingTime !== undefined) data.mcRemainingTime = mcRemainingTime;
 
   const printer = await prisma.printer.upsert({
     where: { serial },
