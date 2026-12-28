@@ -66,7 +66,7 @@ function createPrinterHandler(config: PrinterConfig) {
   const client = new BambuMqttClient(ip, serial, accessCode);
 
   // Report printer presence/state to the API
-  async function reportPrinter(update: Partial<{ status: string; gcodeFile: string | null; progressPct: number | null }>) {
+  async function reportPrinter(update: Partial<{ status: string; gcodeFile: string | null; progressPct: number | null; mcRemainingTime: number | null }>) {
     api("PUT", "/api/worker/printer", { serial: config.serial, name: config.label, ...update })
       .catch((e: Error) => console.error(`${prefix}[API] printer report:`, e.message));
   }
@@ -128,7 +128,7 @@ function createPrinterHandler(config: PrinterConfig) {
       printerState = { ...status };
       if (!printerState.gcodeFile && prevGcodeFile) printerState.gcodeFile = prevGcodeFile;
       filamentUsedAtStart = printerState.filamentUsedMm ?? null;
-      reportPrinter({ status: "printing", gcodeFile: printerState.gcodeFile ?? null, progressPct: status.mcPercent ?? null });
+      reportPrinter({ status: "printing", gcodeFile: printerState.gcodeFile ?? null, progressPct: status.mcPercent ?? null, mcRemainingTime: status.mcRemainingTime ?? null });
 
       // Check if a job is already running on the VPS for this printer (worker restart recovery)
       try {
@@ -218,22 +218,22 @@ function createPrinterHandler(config: PrinterConfig) {
       filamentUsedAtStart = null;
       ftpFilamentUsage = null;
       ftpFileName = null;
-      reportPrinter({ status: "idle", gcodeFile: null, progressPct: null });
+      reportPrinter({ status: "idle", gcodeFile: null, progressPct: null, mcRemainingTime: null });
     }
 
     // Paused
     if (state === "PAUSE" && lastState !== "PAUSE") {
-      reportPrinter({ status: "paused" });
+      reportPrinter({ status: "paused", mcRemainingTime: null });
     }
 
     // Resumed from pause
     if (state === "RUNNING" && lastState === "PAUSE") {
-      reportPrinter({ status: "printing", gcodeFile: printerState.gcodeFile ?? null, progressPct: status.mcPercent ?? null });
+      reportPrinter({ status: "printing", gcodeFile: printerState.gcodeFile ?? null, progressPct: status.mcPercent ?? null, mcRemainingTime: status.mcRemainingTime ?? null });
     }
 
     // Progress update during ongoing print
     if (state === "RUNNING" && lastState === "RUNNING" && status.mcPercent !== undefined) {
-      reportPrinter({ progressPct: status.mcPercent });
+      reportPrinter({ progressPct: status.mcPercent, mcRemainingTime: status.mcRemainingTime ?? null });
     }
 
     // HMS errors
@@ -268,13 +268,6 @@ if (!PRINTER_IP || !PRINTER_SERIAL || !PRINTER_ACCESS_CODE) {
   process.exit(1);
 }
 
-// Determine label for printer 1 based on serial prefix
-function printerLabel(serial: string): string {
-  if (serial.startsWith("A")) return "A1 mini";
-  if (serial.startsWith("P")) return "P2S";
-  return serial;
-}
-
 const handlers: Array<{ disconnect: () => void }> = [];
 
 handlers.push(
@@ -282,7 +275,7 @@ handlers.push(
     ip: PRINTER_IP,
     serial: PRINTER_SERIAL,
     accessCode: PRINTER_ACCESS_CODE,
-    label: printerLabel(PRINTER_SERIAL),
+    label: process.env.PRINTER_NAME ?? "A1 mini",
   })
 );
 
@@ -297,7 +290,7 @@ if (PRINTER_2_IP && PRINTER_2_SERIAL && PRINTER_2_ACCESS_CODE) {
       ip: PRINTER_2_IP,
       serial: PRINTER_2_SERIAL,
       accessCode: PRINTER_2_ACCESS_CODE,
-      label: printerLabel(PRINTER_2_SERIAL),
+      label: process.env.PRINTER_2_NAME ?? "P2S",
     })
   );
   console.log("[Worker] Second printer configured:", PRINTER_2_SERIAL);

@@ -102,15 +102,16 @@ model PrinterConfig {
 }
 
 model Printer {
-  id          Int      @id @default(autoincrement())
-  serial      String   @unique
-  name        String   // "A1 mini", "P2S", etc.
-  status      String   @default("offline") // offline | idle | printing | paused | error
-  gcodeFile   String?  // current file if printing
-  progressPct Float?   // 0-100
-  lastSeenAt  DateTime @default(now())
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id              Int      @id @default(autoincrement())
+  serial          String   @unique
+  name            String   // "A1 mini", "P2S", etc.
+  status          String   @default("offline") // offline | idle | printing | paused | error
+  gcodeFile       String?  // current file if printing
+  progressPct     Float?   // 0-100
+  mcRemainingTime Int?     // minutes remaining, from MQTT mc_remaining_time
+  lastSeenAt      DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }
 
 model ModelTag {
@@ -255,8 +256,9 @@ model Sale {
   totalAmount Float @default(0)
   paidAmount  Float @default(0)
 
-  notes       String?
-  deliveredAt DateTime?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  notes        String?
+  deliveryDate DateTime? // estimated delivery date
+  deliveredAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }
